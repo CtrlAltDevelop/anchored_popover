@@ -344,6 +344,8 @@ your localisations resolve exactly as they do for `child`, and there is no
 
 ## Example
 
+Try it in the browser: **[live demo](https://ctrlaltdevelop.github.io/anchored_popover/)**.
+
 A runnable market list is in [`example/`](example/lib/main.dart) — the app the
 screenshots above were taken from.
 
