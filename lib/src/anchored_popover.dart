@@ -79,6 +79,7 @@ class AnchoredPopover extends StatefulWidget {
     this.followAnchorOnScroll = true,
     this.followAnchorEveryFrame = false,
     this.flip = true,
+    this.matchAnchorWidth = false,
     this.barrierColor,
     this.barrierSemanticLabel,
     this.decorate = true,
@@ -183,6 +184,13 @@ class AnchoredPopover extends StatefulWidget {
   /// Whether the popover may flip to the anchor's other side when the preferred
   /// side does not fit.
   final bool flip;
+
+  /// Whether the popover is as wide as the anchor — for a dropdown's menu.
+  ///
+  /// Off by default, so the popover is as wide as its content. Capped to the
+  /// room on screen, and the content is laid out with that width as a tight
+  /// constraint.
+  final bool matchAnchorWidth;
 
   /// Colour of the full-screen scrim behind the popover.
   ///
@@ -363,6 +371,10 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// as the inner one does.
   final List<ScrollPosition> _scrollPositions = <ScrollPosition>[];
 
+  /// The same scrollables' render boxes, gathered once when the listeners are
+  /// attached so the per-frame out-of-view check does not walk the tree again.
+  final List<RenderObject?> _scrollClips = <RenderObject?>[];
+
   /// The anchor's bounds as of the last check, so a frame in which it has not
   /// moved costs no layout.
   Rect? _lastAnchorRect;
@@ -388,8 +400,12 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (_openPopovers.isEmpty) {
       return;
     }
-    for (final AnchoredPopoverState popover in _openPopovers.toList()) {
-      popover._checkAnchor();
+    // Newest first and by index: a check may close its own popover, which
+    // removes it from the list — and only ever at or after the index in hand.
+    for (int i = _openPopovers.length - 1; i >= 0; i--) {
+      if (i < _openPopovers.length) {
+        _openPopovers[i]._checkAnchor();
+      }
     }
   }
 
@@ -715,10 +731,18 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return;
     }
     _detachAnchorListeners();
-    for (final ScrollPosition position in _ancestorScrollPositions()) {
-      position.addListener(_handleAnchorMoved);
-      _scrollPositions.add(position);
-    }
+    context.visitAncestorElements((Element element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        // A ScrollableState has its position by the time anything below it
+        // builds, which is the only way this element could have been reached.
+        final ScrollPosition position =
+            (element.state as ScrollableState).position;
+        position.addListener(_handleAnchorMoved);
+        _scrollPositions.add(position);
+        _scrollClips.add(element.renderObject);
+      }
+      return true;
+    });
     if (_followsEveryFrame) {
       _lastAnchorRect = _resolveAnchorRect();
       if (!_watchingFrames) {
@@ -738,21 +762,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       position.removeListener(_handleAnchorMoved);
     }
     _scrollPositions.clear();
+    _scrollClips.clear();
     _lastAnchorRect = null;
-  }
-
-  /// Every [Scrollable] between the anchor and the root, innermost first.
-  Iterable<ScrollPosition> _ancestorScrollPositions() {
-    final List<ScrollPosition> positions = <ScrollPosition>[];
-    context.visitAncestorElements((Element element) {
-      if (element is StatefulElement && element.state is ScrollableState) {
-        // A ScrollableState has its position by the time anything below it
-        // builds, which is the only way this element could have been reached.
-        positions.add((element.state as ScrollableState).position);
-      }
-      return true;
-    });
-    return positions;
   }
 
   /// Looks at the anchor once, and relayouts the popover if it has moved.
@@ -789,12 +800,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     final List<RenderObject?> clips = <RenderObject?>[
       Overlay.maybeOf(context)?.context.findRenderObject(),
     ];
-    context.visitAncestorElements((Element element) {
-      if (element is StatefulElement && element.state is ScrollableState) {
-        clips.add(element.renderObject);
-      }
-      return true;
-    });
+    clips.addAll(_scrollClips);
     for (final RenderObject? clip in clips) {
       if (clip is! RenderBox || !clip.attached || !clip.hasSize) {
         continue;
@@ -1021,6 +1027,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
           offset: widget.offset,
           screenPadding: screenPadding,
           flip: widget.flip,
+          matchAnchorWidth: widget.matchAnchorWidth,
         );
         if (!arrow) {
           return CustomSingleChildLayout(delegate: placement, child: child);

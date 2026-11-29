@@ -28,6 +28,7 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
     required this.offset,
     required this.screenPadding,
     this.flip = true,
+    this.matchAnchorWidth = false,
   });
 
   /// The anchor's bounds, in the coordinate space of the layout's own box.
@@ -55,9 +56,23 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
   /// preferred side does not fit vertically.
   final bool flip;
 
+  /// Whether the popover is given exactly the anchor's width — a dropdown's
+  /// menu — instead of whatever width its content asks for.
+  ///
+  /// Capped to the room the padded bounds leave, so it never overflows.
+  final bool matchAnchorWidth;
+
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.loose(constraints.biggest).deflate(screenPadding);
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final BoxConstraints loose = BoxConstraints.loose(
+      constraints.biggest,
+    ).deflate(screenPadding);
+    if (!matchAnchorWidth) {
+      return loose;
+    }
+    final double width = math.min(anchorRect.width, loose.maxWidth);
+    return loose.tighten(width: width);
+  }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -105,5 +120,6 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
       followerAnchor != oldDelegate.followerAnchor ||
       offset != oldDelegate.offset ||
       screenPadding != oldDelegate.screenPadding ||
-      flip != oldDelegate.flip;
+      flip != oldDelegate.flip ||
+      matchAnchorWidth != oldDelegate.matchAnchorWidth;
 }

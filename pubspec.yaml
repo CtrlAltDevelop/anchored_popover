@@ -3,7 +3,7 @@ description: >-
   A popover that anchors to a widget instead of the screen. It follows its
   anchor as the list scrolls, flips and clamps to stay on screen, and fades
   itself back out.
-version: 2.2.0
+version: 2.3.0
 homepage: https://github.com/CtrlAltDevelop
 repository: https://github.com/CtrlAltDevelop/anchored_popover
 documentation: https://ctrlaltdevelop.github.io/anchored_popover/

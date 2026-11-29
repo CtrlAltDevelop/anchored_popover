@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0
+
+A popover that can match its anchor's width, and a cheaper per-frame follow.
+
+### Added
+
+- `matchAnchorWidth` gives the popover exactly the anchor's width — a dropdown's
+  menu — capped to the room on screen. `PopoverLayoutDelegate` takes the same
+  flag. Off by default.
+
+### Changed
+
+- `followAnchorEveryFrame` does less on each frame: it no longer copies the
+  list of open popovers, and the scrollables the anchor sits in are gathered
+  once when the popover opens rather than walked again on every move.
+
 ## 2.2.0
 
 An arrow, a replaceable transition, and a round of fixes to how a popover

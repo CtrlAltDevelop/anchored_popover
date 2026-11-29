@@ -44,7 +44,7 @@ Or add it to `pubspec.yaml` yourself — it is a runtime dependency:
 
 ```yaml
 dependencies:
-  anchored_popover: ">=2.2.0 <3.0.0"
+  anchored_popover: ">=2.3.0 <3.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -69,7 +69,8 @@ floor.
 - A controller and a `GlobalKey` state API for imperative use.
 - Screen-safe placement, with vertical flipping and edge clamping.
 - Anchor following inside a scrollable — or dismissal on scroll, if you prefer.
-- An optional arrow pointing at the anchor, and a transition you can replace.
+- An optional arrow pointing at the anchor, a transition you can replace, and
+  a width that can match the anchor's, for dropdown menus.
 - A theme extension, plus a reusable `PopoverSurface`.
 - Directionality, ambient theme, localisation, and accessibility support.
 
@@ -208,6 +209,24 @@ AnchoredPopover(
 )
 ```
 
+## Matching the anchor's width
+
+`matchAnchorWidth: true` gives the popover exactly the anchor's width, so a menu
+opened from a field or button lines up with it. It is capped to the room on
+screen, and the content is laid out under that tight width.
+
+```dart
+AnchoredPopover(
+  trigger: PopoverTrigger.tap,
+  matchAnchorWidth: true,
+  targetAnchor: Alignment.bottomCenter,
+  followerAnchor: Alignment.topCenter,
+  offset: const Offset(0, 4),
+  popoverBuilder: (context, dismiss) => const Text('Menu'),
+  child: const DropdownField(),
+)
+```
+
 ## Theming
 
 Register an `AnchoredPopoverTheme` on `ThemeData.extensions` to set defaults for
@@ -263,6 +282,7 @@ so text styles and ink respond normally.
 | `hoverEnterDuration` | 300 ms | Rest before a `hover` popover opens. |
 | `hoverExitDuration` | 100 ms | Grace after the pointer leaves both anchor and popover. |
 | `decorate` | `true` | Whether to wrap the content in a `PopoverSurface`. |
+| `matchAnchorWidth` | `false` | Whether it is exactly as wide as the anchor. |
 | `showArrow` | `false` | Whether the surface grows an arrow pointing at the anchor. |
 | `screenPadding` | `EdgeInsets.all(8)` | How close to the overlay's edge it may sit. |
 | `transitionDuration` | 120 ms | Fade and scale in. |
