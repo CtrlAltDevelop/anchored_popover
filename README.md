@@ -3,7 +3,11 @@
 [![pub package](https://img.shields.io/pub/v/anchored_popover.svg)](https://pub.dev/packages/anchored_popover)
 [![pub points](https://img.shields.io/pub/points/anchored_popover)](https://pub.dev/packages/anchored_popover/score)
 [![CI](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/anchored_popover/blob/main/LICENSE)
+[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/anchored_popover/blob/main/LICENSE)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/anchored_popover/)
+![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44.0-02569B?style=flat&logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-%5E3.12.0-0175C2?style=flat&logo=dart&logoColor=white)
+[![Last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/anchored_popover?style=flat)](https://github.com/CtrlAltDevelop/anchored_popover/commits)
 
 A Flutter popover that anchors to a **widget**, rather than to a screen edge.
 It opens on a long press by default, follows its anchor while the list under it
@@ -40,7 +44,7 @@ Or add it to `pubspec.yaml` yourself — it is a runtime dependency:
 
 ```yaml
 dependencies:
-  anchored_popover: ">=2.2.0 <3.0.0"
+  anchored_popover: ">=2.3.0 <3.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -65,7 +69,8 @@ floor.
 - A controller and a `GlobalKey` state API for imperative use.
 - Screen-safe placement, with vertical flipping and edge clamping.
 - Anchor following inside a scrollable — or dismissal on scroll, if you prefer.
-- An optional arrow pointing at the anchor, and a transition you can replace.
+- An optional arrow pointing at the anchor, a transition you can replace, and
+  a width that can match the anchor's, for dropdown menus.
 - A theme extension, plus a reusable `PopoverSurface`.
 - Directionality, ambient theme, localisation, and accessibility support.
 
@@ -204,6 +209,24 @@ AnchoredPopover(
 )
 ```
 
+## Matching the anchor's width
+
+`matchAnchorWidth: true` gives the popover exactly the anchor's width, so a menu
+opened from a field or button lines up with it. It is capped to the room on
+screen, and the content is laid out under that tight width.
+
+```dart
+AnchoredPopover(
+  trigger: PopoverTrigger.tap,
+  matchAnchorWidth: true,
+  targetAnchor: Alignment.bottomCenter,
+  followerAnchor: Alignment.topCenter,
+  offset: const Offset(0, 4),
+  popoverBuilder: (context, dismiss) => const Text('Menu'),
+  child: const DropdownField(),
+)
+```
+
 ## Theming
 
 Register an `AnchoredPopoverTheme` on `ThemeData.extensions` to set defaults for
@@ -259,6 +282,7 @@ so text styles and ink respond normally.
 | `hoverEnterDuration` | 300 ms | Rest before a `hover` popover opens. |
 | `hoverExitDuration` | 100 ms | Grace after the pointer leaves both anchor and popover. |
 | `decorate` | `true` | Whether to wrap the content in a `PopoverSurface`. |
+| `matchAnchorWidth` | `false` | Whether it is exactly as wide as the anchor. |
 | `showArrow` | `false` | Whether the surface grows an arrow pointing at the anchor. |
 | `screenPadding` | `EdgeInsets.all(8)` | How close to the overlay's edge it may sit. |
 | `transitionDuration` | 120 ms | Fade and scale in. |
@@ -320,6 +344,8 @@ your localisations resolve exactly as they do for `child`, and there is no
 
 ## Example
 
+Try it in the browser: **[live demo](https://ctrlaltdevelop.github.io/anchored_popover/)**.
+
 A runnable market list is in [`example/`](example/lib/main.dart) — the app the
 screenshots above were taken from.
 
@@ -329,4 +355,4 @@ cd example && flutter run
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0-only — see [LICENSE](LICENSE).

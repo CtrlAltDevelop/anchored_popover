@@ -13,6 +13,7 @@ void main() {
     Offset offset = const Offset(0, -8),
     EdgeInsets screenPadding = const EdgeInsets.all(8),
     bool flip = true,
+    bool matchAnchorWidth = false,
   }) {
     return PopoverLayoutDelegate(
       anchorRect: anchorRect,
@@ -21,8 +22,45 @@ void main() {
       offset: offset,
       screenPadding: screenPadding,
       flip: flip,
+      matchAnchorWidth: matchAnchorWidth,
     );
   }
+
+  group('getConstraintsForChild', () {
+    BoxConstraints constraintsFor(Rect anchorRect, {bool match = true}) =>
+        delegate(
+          anchorRect: anchorRect,
+          matchAnchorWidth: match,
+        ).getConstraintsForChild(BoxConstraints.tight(overlay));
+
+    test('leaves the width loose by default', () {
+      final BoxConstraints c = constraintsFor(
+        const Rect.fromLTWH(100, 100, 200, 40),
+        match: false,
+      );
+
+      expect(c.minWidth, 0);
+      expect(c.maxWidth, 784);
+    });
+
+    test('gives the popover exactly the anchor width', () {
+      final BoxConstraints c = constraintsFor(
+        const Rect.fromLTWH(100, 100, 200, 40),
+      );
+
+      expect(c.minWidth, 200);
+      expect(c.maxWidth, 200);
+    });
+
+    test('caps the width to the room the padding leaves', () {
+      final BoxConstraints c = constraintsFor(
+        const Rect.fromLTWH(0, 100, 900, 40),
+      );
+
+      expect(c.minWidth, 784);
+      expect(c.maxWidth, 784);
+    });
+  });
 
   group('getPositionForChild', () {
     test('centres the popover above the anchor', () {

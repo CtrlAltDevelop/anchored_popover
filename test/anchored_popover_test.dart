@@ -2439,4 +2439,47 @@ void main() {
       expect(fade.opacity.value, 1);
     });
   });
+
+  group('matchAnchorWidth', () {
+    Future<Size> openedSize(WidgetTester tester, bool match) async {
+      final AnchoredPopoverController controller = AnchoredPopoverController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 240,
+                height: 40,
+                child: AnchoredPopover(
+                  controller: controller,
+                  trigger: PopoverTrigger.manual,
+                  autoDismiss: false,
+                  matchAnchorWidth: match,
+                  decorate: false,
+                  popoverBuilder: (_, _) => const SizedBox(
+                    key: Key('content'),
+                    height: 20,
+                    child: Text('menu'),
+                  ),
+                  child: const Placeholder(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      controller.show();
+      await tester.pumpAndSettle();
+      return tester.getSize(find.byKey(const Key('content')));
+    }
+
+    testWidgets('makes the popover as wide as its anchor', (tester) async {
+      expect((await openedSize(tester, true)).width, 240);
+    });
+
+    testWidgets('leaves it as wide as its content by default', (tester) async {
+      expect((await openedSize(tester, false)).width, lessThan(240));
+    });
+  });
 }
