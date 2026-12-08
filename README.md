@@ -3,7 +3,7 @@
 [![pub package](https://img.shields.io/pub/v/anchored_popover.svg)](https://pub.dev/packages/anchored_popover)
 [![pub points](https://img.shields.io/pub/points/anchored_popover)](https://pub.dev/packages/anchored_popover/score)
 [![CI](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml)
-[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/anchored_popover/blob/main/LICENSE)
+[![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/anchored_popover/blob/main/LICENSE)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/anchored_popover/)
 ![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44.0-02569B?style=flat&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-%5E3.12.0-0175C2?style=flat&logo=dart&logoColor=white)
@@ -12,6 +12,8 @@
 A Flutter popover that anchors to a **widget**, rather than to a screen edge.
 It opens on a long press by default, follows its anchor while the list under it
 scrolls, flips and clamps to stay on screen, and fades itself back out.
+
+**[Try the live demo](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
 
 <p align="center">
   <img src="doc/screenshot.png" alt="A row's actions in an anchored popover" width="300">
@@ -355,4 +357,4 @@ cd example && flutter run
 
 ## License
 
-AGPL-3.0-only — see [LICENSE](LICENSE).
+BSD-3-Clause — see [LICENSE](LICENSE).

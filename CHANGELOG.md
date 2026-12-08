@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1
+
+- Licensed under BSD-3-Clause. Requires a newer Dart SDK and Flutter; dependencies upgraded. No change to the public API.
+
 ## 2.3.0
 
 A popover that can match its anchor's width, and a cheaper per-frame follow.
