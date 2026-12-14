@@ -1,5 +1,7 @@
 # anchored_popover
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
+
 [![pub package](https://img.shields.io/pub/v/anchored_popover.svg)](https://pub.dev/packages/anchored_popover)
 [![pub points](https://img.shields.io/pub/points/anchored_popover)](https://pub.dev/packages/anchored_popover/score)
 [![CI](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml)
@@ -12,8 +14,6 @@
 A Flutter popover that anchors to a **widget**, rather than to a screen edge.
 It opens on a long press by default, follows its anchor while the list under it
 scrolls, flips and clamps to stay on screen, and fades itself back out.
-
-**[Try the live demo](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
 
 <p align="center">
   <img src="doc/screenshot.png" alt="A row's actions in an anchored popover" width="300">
@@ -46,7 +46,7 @@ Or add it to `pubspec.yaml` yourself — it is a runtime dependency:
 
 ```yaml
 dependencies:
-  anchored_popover: ">=2.3.0 <3.0.0"
+  anchored_popover: ">=2.4.0 <3.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -73,6 +73,9 @@ floor.
 - Anchor following inside a scrollable — or dismissal on scroll, if you prefer.
 - An optional arrow pointing at the anchor, a transition you can replace, and
   a width that can match the anchor's, for dropdown menus.
+- Horizontal flipping for side popovers, built-in transition styles, focus-loss
+  dismissal, nested popovers that close with their parent, and a spoken
+  dismissal announcement.
 - A theme extension, plus a reusable `PopoverSurface`.
 - Directionality, ambient theme, localisation, and accessibility support.
 
@@ -99,7 +102,9 @@ or bottom edge and `flip` is set, the placement is mirrored to the anchor's
 other side — but only when that side actually fits, so it never flips into a
 worse position. Whatever still overflows is clamped inside the overlay's safe
 area plus `screenPadding`. `PopoverLayoutDelegate` is public if you want the
-same arithmetic elsewhere.
+same arithmetic elsewhere. Results are memoised in a small shared cache keyed
+on the anchor rect, popover size, screen size and options, so a relayout with
+identical inputs is a lookup.
 
 Pass an `AlignmentDirectional` for a side that should mirror in RTL. `offset`
 is never mirrored.
@@ -114,8 +119,10 @@ that is an `InkWell` with an `onTap` stays tappable.
 | --- | --- |
 | `longPress` | A long press. What a row in a list usually wants. |
 | `tap` | A single tap, which toggles. |
+| `doubleTap` | A double tap, which opens it. |
 | `secondaryTap` | A right click, or a two-finger trackpad tap. |
 | `hover` | The pointer resting on the child, for a rich tooltip. Adds no recogniser. |
+| `focus` | The child taking keyboard focus; closes when it loses it. The child needs a focusable widget inside. |
 | `manual` | Nothing — the popover opens only through its controller. |
 
 ## Programmatic control
@@ -211,6 +218,11 @@ AnchoredPopover(
 )
 ```
 
+`transitionStyle` covers the common cases without a builder: `fade`, `scale`,
+`none` (no transition widgets at all) or the default `fadeScale`. For a popover
+beside its anchor, `flipHorizontal: true` flips it left or right the way `flip`
+does top and bottom.
+
 ## Matching the anchor's width
 
 `matchAnchorWidth: true` gives the popover exactly the anchor's width, so a menu
@@ -284,6 +296,11 @@ so text styles and ink respond normally.
 | `hoverEnterDuration` | 300 ms | Rest before a `hover` popover opens. |
 | `hoverExitDuration` | 100 ms | Grace after the pointer leaves both anchor and popover. |
 | `decorate` | `true` | Whether to wrap the content in a `PopoverSurface`. |
+| `flipHorizontal` | `false` | Whether a side popover may flip left/right to stay on screen. |
+| `transitionStyle` | `fadeScale` | Built-in transition: `fadeScale`, `fade`, `scale`, `none`. |
+| `dismissOnFocusLost` | `false` | Whether it closes when focus leaves it. |
+| `closeNestedWithParent` | `true` | Whether closing it closes popovers opened inside it. |
+| `dismissAnnouncement` | none | Announced by screen readers when it closes. |
 | `matchAnchorWidth` | `false` | Whether it is exactly as wide as the anchor. |
 | `showArrow` | `false` | Whether the surface grows an arrow pointing at the anchor. |
 | `screenPadding` | `EdgeInsets.all(8)` | How close to the overlay's edge it may sit. |
