@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show FlutterView;
+import 'dart:ui' show FlutterView, ImageFilter;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -87,6 +87,7 @@ class AnchoredPopover extends StatefulWidget {
     this.maxWidth,
     this.maxHeight,
     this.barrierColor,
+    this.barrierBlur,
     this.barrierSemanticLabel,
     this.decorate = true,
     this.showArrow = false,
@@ -226,6 +227,12 @@ class AnchoredPopover extends StatefulWidget {
   /// Null draws no scrim. A scrim fades with the popover, and — like
   /// [dismissOnTapOutside] — absorbs taps.
   final Color? barrierColor;
+
+  /// Gaussian blur sigma applied to everything behind the popover.
+  ///
+  /// Null or zero draws no blur. Like [barrierColor] it fades in with the
+  /// popover and absorbs taps, and it may be combined with a colour.
+  final double? barrierBlur;
 
   /// Read out for the scrim, and the label of the dismiss action a screen
   /// reader offers on it.
@@ -1193,7 +1200,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     final Color? barrierColor = widget.barrierColor;
     final bool dismissible =
         widget.dismissOnTapOutside && widget.trigger != PopoverTrigger.hover;
-    if (!dismissible && barrierColor == null) {
+    final double blur = widget.barrierBlur ?? 0;
+    final bool scrim = barrierColor != null || blur > 0;
+    if (!dismissible && !scrim) {
       return _withBackButton(positioned);
     }
 
@@ -1209,7 +1218,13 @@ class AnchoredPopoverState extends State<AnchoredPopover>
                 )?.modalBarrierDismissLabel
           : null,
     );
-    if (barrierColor != null) {
+    if (blur > 0) {
+      barrier = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: barrier,
+      );
+    }
+    if (scrim) {
       barrier = FadeTransition(opacity: _entrance, child: barrier);
     }
 
