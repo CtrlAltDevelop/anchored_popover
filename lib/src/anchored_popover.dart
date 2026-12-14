@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'anchored_popover_controller.dart';
 import 'anchored_popover_theme.dart';
 import 'popover_layout_delegate.dart';
+import 'popover_transition_style.dart';
 import 'popover_trigger.dart';
 import 'widgets/popover_arrow.dart';
 import 'widgets/popover_surface.dart';
@@ -79,6 +82,7 @@ class AnchoredPopover extends StatefulWidget {
     this.followAnchorOnScroll = true,
     this.followAnchorEveryFrame = false,
     this.flip = true,
+    this.flipHorizontal = false,
     this.matchAnchorWidth = false,
     this.barrierColor,
     this.barrierSemanticLabel,
@@ -90,15 +94,19 @@ class AnchoredPopover extends StatefulWidget {
     this.curve,
     this.reverseCurve,
     this.transitionBuilder,
+    this.transitionStyle = PopoverTransitionStyle.fadeScale,
     this.dismissOnEscape = true,
     this.dismissOnBackButton = true,
     this.autofocus = false,
     this.restoreFocus = true,
+    this.dismissOnFocusLost = false,
+    this.closeNestedWithParent = true,
     this.enableFeedback = true,
     this.pauseAutoDismissOnHover = true,
     this.hoverEnterDuration,
     this.hoverExitDuration,
     this.semanticLabel,
+    this.dismissAnnouncement,
     this.onShow,
     this.onDismiss,
     super.key,
@@ -185,6 +193,14 @@ class AnchoredPopover extends StatefulWidget {
   /// side does not fit.
   final bool flip;
 
+  /// Whether the popover may also flip to the anchor's other side horizontally
+  /// when the preferred side does not fit — for a popover placed beside the
+  /// anchor, against the left or right edge of the screen.
+  ///
+  /// Like [flip], it only mirrors when the other side actually fits. Off by
+  /// default.
+  final bool flipHorizontal;
+
   /// Whether the popover is as wide as the anchor — for a dropdown's menu.
   ///
   /// Off by default, so the popover is as wide as its content. Capped to the
@@ -249,6 +265,12 @@ class AnchoredPopover extends StatefulWidget {
   /// given.
   final PopoverTransitionBuilder? transitionBuilder;
 
+  /// Which built-in transition the popover enters and leaves with.
+  ///
+  /// Durations and curves apply to every style but [PopoverTransitionStyle.none].
+  /// Ignored when [transitionBuilder] is set.
+  final PopoverTransitionStyle transitionStyle;
+
   /// Whether pressing escape closes the popover.
   ///
   /// Works whether or not anything inside the popover has focus, so a popover
@@ -280,6 +302,19 @@ class AnchoredPopover extends StatefulWidget {
   /// Only applies to a popover that took focus in the first place; see
   /// [autofocus].
   final bool restoreFocus;
+
+  /// Whether the popover closes when focus leaves it.
+  ///
+  /// Only once focus has been inside it, so pair it with [autofocus] — or with
+  /// content that takes focus — for a menu that closes when the user tabs or
+  /// clicks away. Off by default.
+  final bool dismissOnFocusLost;
+
+  /// Whether closing the popover also closes any popover opened from inside it.
+  ///
+  /// Without it, a popover nested in this one's content stays up until its own
+  /// exit, for as long as this one's transition takes to leave.
+  final bool closeNestedWithParent;
 
   /// Whether opening the popover on a long press plays the platform's
   /// long-press feedback.
@@ -313,6 +348,13 @@ class AnchoredPopover extends StatefulWidget {
   ///
   /// Leave null when the content is already readable on its own.
   final String? semanticLabel;
+
+  /// Announced by screen readers when the popover closes.
+  ///
+  /// Where [semanticLabel] says what appeared, this says that it went — useful
+  /// when focus is not handed back to anything that would speak. Leave null for
+  /// no announcement.
+  final String? dismissAnnouncement;
 
   /// Called when the popover opens. Not called when an open popover is reopened.
   final VoidCallback? onShow;
@@ -379,6 +421,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// moved costs no layout.
   Rect? _lastAnchorRect;
 
+  /// What the popover was last laid out against; see [_layoutKey].
+  Object? _lastLayoutKey;
+
   /// Whether the library's per-frame check has been registered yet.
   ///
   /// One callback serves every popover: a persistent frame callback cannot be
@@ -410,6 +455,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   }
 
   FocusNode? _focusToRestore;
+  AnchoredPopoverState? _parentPopover;
+  bool _focusWasInside = false;
   bool _anchorRefreshQueued = false;
   bool _escapeHandlerAttached = false;
   bool _pointerOnPopover = false;
@@ -420,6 +467,10 @@ class AnchoredPopoverState extends State<AnchoredPopover>
 
   AnchoredPopoverController get _controller =>
       widget.controller ?? _internalController!;
+
+  /// How many times the popover has been laid out against a moved anchor.
+  @visibleForTesting
+  int get debugAnchorRevision => _anchorRevision.value;
 
   /// Whether the popover is showing. See [AnchoredPopoverController.isOpen].
   bool get isOpen => _controller.isOpen;
@@ -435,6 +486,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       _internalController = AnchoredPopoverController();
     }
     _controller.addListener(_handleControllerChanged);
+    _focusScope.addListener(_handleFocusChanged);
     if (_controller.isOpen) {
       // The anchor has no size until the first layout, so an initially open
       // popover has nothing to anchor to yet.
@@ -516,7 +568,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     _openPopovers.remove(this);
     _intercepting.dispose();
-    _focusScope.dispose();
+    _focusScope
+      ..removeListener(_handleFocusChanged)
+      ..dispose();
     _internalController?.dispose();
     _entrance.dispose();
     _transition.dispose();
@@ -548,6 +602,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   void _open() {
     final AnchoredPopoverTheme theme = AnchoredPopoverTheme.resolve(context);
     _visible = true;
+    _focusWasInside = false;
+    _parentPopover = context.findAncestorStateOfType<AnchoredPopoverState>();
     _transition
       ..duration = widget.transitionDuration ?? theme.transitionDuration
       ..reverseDuration =
@@ -591,7 +647,45 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     _detachAnchorListeners();
     _restoreFocus();
     _transition.reverse();
+    if (widget.closeNestedWithParent) {
+      _closeNested();
+    }
+    _announceDismissal();
     widget.onDismiss?.call();
+  }
+
+  /// Closes every open popover that was opened from inside this one.
+  void _closeNested() {
+    final List<AnchoredPopoverState> nested = _openPopovers
+        .where((AnchoredPopoverState p) => p._parentPopover == this)
+        .toList();
+    for (final AnchoredPopoverState popover in nested) {
+      popover._controller.hide();
+    }
+  }
+
+  void _announceDismissal() {
+    final String? message = widget.dismissAnnouncement;
+    final FlutterView? view = View.maybeOf(context);
+    if (message == null || view == null) {
+      return;
+    }
+    SemanticsService.sendAnnouncement(
+      view,
+      message,
+      Directionality.of(context),
+    );
+  }
+
+  void _handleFocusChanged() {
+    if (!_visible) {
+      return;
+    }
+    if (_focusScope.hasFocus) {
+      _focusWasInside = true;
+    } else if (_focusWasInside && widget.dismissOnFocusLost) {
+      _controller.hide();
+    }
   }
 
   void _startDismissTimer() {
@@ -743,6 +837,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       }
       return true;
     });
+    _lastLayoutKey = _layoutKey();
     if (_followsEveryFrame) {
       _lastAnchorRect = _resolveAnchorRect();
       if (!_watchingFrames) {
@@ -764,6 +859,21 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     _scrollPositions.clear();
     _scrollClips.clear();
     _lastAnchorRect = null;
+    _lastLayoutKey = null;
+  }
+
+  /// Everything a relayout depends on: the anchor's bounds, the overlay's size
+  /// and the insets the popover keeps clear of. Null while unmeasured.
+  Object? _layoutKey() {
+    final Rect? rect = _resolveAnchorRect();
+    final RenderObject? overlay = Overlay.maybeOf(
+      context,
+    )?.context.findRenderObject();
+    if (rect == null || overlay is! RenderBox || !overlay.hasSize) {
+      return null;
+    }
+    final MediaQueryData? media = MediaQuery.maybeOf(context);
+    return (rect, overlay.size, media?.padding, media?.viewInsets);
   }
 
   /// Looks at the anchor once, and relayouts the popover if it has moved.
@@ -880,6 +990,13 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         _controller.hide();
         return;
       }
+      // Position notifications, metric changes and keyboard animations fire far
+      // more often than the anchor actually moves; relayout only when it has.
+      final Object? key = _layoutKey();
+      if (key != null && key == _lastLayoutKey) {
+        return;
+      }
+      _lastLayoutKey = key;
       _anchorRevision.value++;
     });
   }
@@ -1006,14 +1123,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     content =
         widget.transitionBuilder?.call(context, _entrance, content) ??
-        FadeTransition(
-          opacity: _entrance,
-          child: ScaleTransition(
-            scale: _entrance,
-            alignment: widget.followerAnchor.resolve(direction),
-            child: content,
-          ),
-        );
+        _styledTransition(content, direction);
     final bool arrow = widget.showArrow && widget.decorate;
 
     final Widget positioned = ValueListenableBuilder<int>(
@@ -1027,6 +1137,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
           offset: widget.offset,
           screenPadding: screenPadding,
           flip: widget.flip,
+          flipHorizontal: widget.flipHorizontal,
           matchAnchorWidth: widget.matchAnchorWidth,
         );
         if (!arrow) {
@@ -1086,6 +1197,25 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         ],
       ),
     );
+  }
+
+  Widget _styledTransition(Widget content, TextDirection direction) {
+    final PopoverTransitionStyle style = widget.transitionStyle;
+    if (style == PopoverTransitionStyle.none) {
+      return content;
+    }
+    Widget result = content;
+    if (style != PopoverTransitionStyle.fade) {
+      result = ScaleTransition(
+        scale: _entrance,
+        alignment: widget.followerAnchor.resolve(direction),
+        child: result,
+      );
+    }
+    if (style != PopoverTransitionStyle.scale) {
+      result = FadeTransition(opacity: _entrance, child: result);
+    }
+    return result;
   }
 
   /// Puts the popover in the way of a route pop, so back closes the popover

@@ -9,13 +9,14 @@ import 'package:material_ui/material_ui.dart';
 /// "on screen" means inside that box, deflated by [screenPadding].
 ///
 /// The popover is placed by putting its [followerAnchor] point on the
-/// [targetAnchor] point of [anchorRect], plus [offset]. Two corrections then
+/// [targetAnchor] point of [anchorRect], plus [offset]. Corrections then
 /// apply, in order:
 ///
 /// 1. If it would spill past the top or bottom edge and [flip] is set, the whole
 ///    placement is mirrored to the anchor's other side — but only if that side
 ///    actually fits, so a popover never flips into a worse position.
-/// 2. Whatever remains is clamped into the padded bounds.
+/// 2. Likewise left and right, when [flipHorizontal] is set.
+/// 3. Whatever remains is clamped into the padded bounds.
 ///
 /// A popover larger than the space available is pinned to the top-left of the
 /// padded bounds rather than being pushed off the other edge.
@@ -28,6 +29,7 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
     required this.offset,
     required this.screenPadding,
     this.flip = true,
+    this.flipHorizontal = false,
     this.matchAnchorWidth = false,
   });
 
@@ -55,6 +57,13 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
   /// Whether to mirror the placement to the anchor's other side when the
   /// preferred side does not fit vertically.
   final bool flip;
+
+  /// Whether to mirror the placement to the anchor's other side when the
+  /// preferred side does not fit horizontally — a popover placed beside the
+  /// anchor, against the screen's left or right edge.
+  ///
+  /// Like [flip], it only mirrors when the other side actually fits.
+  final bool flipHorizontal;
 
   /// Whether the popover is given exactly the anchor's width — a dropdown's
   /// menu — instead of whatever width its content asks for.
@@ -107,6 +116,17 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
       }
     }
 
+    if (flipHorizontal && (position.dx < minX || position.dx > maxX)) {
+      final Offset mirrored = place(
+        Alignment(-targetAnchor.x, targetAnchor.y),
+        Alignment(-followerAnchor.x, followerAnchor.y),
+        Offset(-offset.dx, offset.dy),
+      );
+      if (mirrored.dx >= minX && mirrored.dx <= maxX) {
+        position = Offset(mirrored.dx, position.dy);
+      }
+    }
+
     return Offset(
       clampDouble(position.dx, minX, maxX),
       clampDouble(position.dy, minY, maxY),
@@ -121,5 +141,6 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
       offset != oldDelegate.offset ||
       screenPadding != oldDelegate.screenPadding ||
       flip != oldDelegate.flip ||
+      flipHorizontal != oldDelegate.flipHorizontal ||
       matchAnchorWidth != oldDelegate.matchAnchorWidth;
 }
