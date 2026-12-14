@@ -1,12 +1,5 @@
 # Changelog
 
-## 2.5.0
-
-- `PopoverLayoutDelegate` keeps a small shared cache (16 entries, least recently used evicted) of computed constraints and positions, keyed on the anchor rect, popover size, screen size and every placement option, so layouts with identical inputs skip the work.
-- Outside-tap dismissal is now covered by tests, including nested popovers and a disabled barrier: an outside tap closes the innermost popover only.
-- `PopoverTrigger.doubleTap` opens the popover on a double tap.
-- `PopoverTrigger.focus` opens it when the child takes focus and closes it when focus leaves.
-
 ## 2.4.0
 
 Horizontal flipping, built-in transition styles, and a few more ways for a
@@ -24,11 +17,15 @@ default that keeps the old behaviour, apart from `closeNestedWithParent` (below)
 - `dismissAnnouncement` is announced to screen readers when the popover closes.
 - `closeNestedWithParent` (default true) closes popovers opened from inside a
   popover when it closes, instead of leaving them up for its exit transition.
+- `PopoverTrigger.doubleTap` opens the popover on a double tap.
+- `PopoverTrigger.focus` opens it when the child takes focus and closes it when focus leaves.
 
 ### Changed
 
 - The popover is only relaid out when the anchor, the overlay or the insets it
   keeps clear of have actually changed, not on every scroll or metrics event.
+- `PopoverLayoutDelegate` keeps a small shared cache (16 entries, least recently used evicted) of computed constraints and positions, keyed on the anchor rect, popover size, screen size and every placement option, so layouts with identical inputs skip the work.
+- Outside-tap dismissal is now covered by tests, including nested popovers and a disabled barrier: an outside tap closes the innermost popover only.
 
 ## 2.3.1
 
