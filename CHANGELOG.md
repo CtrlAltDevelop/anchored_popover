@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `PopoverLayoutDelegate` keeps a small shared cache (16 entries, least recently used evicted) of computed constraints and positions, keyed on the anchor rect, popover size, screen size and every placement option, so layouts with identical inputs skip the work.
+- Outside-tap dismissal is now covered by tests, including nested popovers and a disabled barrier: an outside tap closes the innermost popover only.
 - `PopoverTrigger.doubleTap` opens the popover on a double tap.
 - `PopoverTrigger.focus` opens it when the child takes focus and closes it when focus leaves.
 

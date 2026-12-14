@@ -102,7 +102,9 @@ or bottom edge and `flip` is set, the placement is mirrored to the anchor's
 other side — but only when that side actually fits, so it never flips into a
 worse position. Whatever still overflows is clamped inside the overlay's safe
 area plus `screenPadding`. `PopoverLayoutDelegate` is public if you want the
-same arithmetic elsewhere.
+same arithmetic elsewhere. Results are memoised in a small shared cache keyed
+on the anchor rect, popover size, screen size and options, so a relayout with
+identical inputs is a lookup.
 
 Pass an `AlignmentDirectional` for a side that should mirror in RTL. `offset`
 is never mirrored.
