@@ -4,7 +4,7 @@ description: >-
   anchor as the list scrolls, flips and clamps to stay on screen, and fades
   itself back out.
 version: 2.3.1
-homepage: https://github.com/CtrlAltDevelop
+homepage: https://github.com/CtrlAltDevelop/anchored_popover
 repository: https://github.com/CtrlAltDevelop/anchored_popover
 documentation: https://ctrlaltdevelop.github.io/anchored_popover/
 issue_tracker: https://github.com/CtrlAltDevelop/anchored_popover/issues
@@ -25,8 +25,7 @@ screenshots:
     path: doc/screenshot_dark.png
 
 environment:
-  sdk: ^3.14.3
-  flutter: ">=3.50.3"
+  sdk: ^3.12.0
 
 dependencies:
   flutter:
@@ -37,7 +36,3 @@ dev_dependencies:
   flutter_lints: ">=6.0.0 <7.0.0"
   flutter_test:
     sdk: flutter
-
-dependency_overrides:
-  material_color_utilities: ^0.13.1
-  test_api: ^0.7.16
