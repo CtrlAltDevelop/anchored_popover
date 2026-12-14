@@ -46,7 +46,7 @@ Or add it to `pubspec.yaml` yourself — it is a runtime dependency:
 
 ```yaml
 dependencies:
-  anchored_popover: ">=2.4.0 <3.0.0"
+  anchored_popover: ">=2.5.0 <3.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
