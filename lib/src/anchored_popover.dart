@@ -84,6 +84,8 @@ class AnchoredPopover extends StatefulWidget {
     this.flip = true,
     this.flipHorizontal = false,
     this.matchAnchorWidth = false,
+    this.maxWidth,
+    this.maxHeight,
     this.barrierColor,
     this.barrierSemanticLabel,
     this.decorate = true,
@@ -207,6 +209,17 @@ class AnchoredPopover extends StatefulWidget {
   /// room on screen, and the content is laid out with that width as a tight
   /// constraint.
   final bool matchAnchorWidth;
+
+  /// Largest width the content may take, before the surface's padding.
+  ///
+  /// Null leaves the width to the content.
+  final double? maxWidth;
+
+  /// Largest height the content may take.
+  ///
+  /// Content taller than this scrolls inside the popover instead of growing it.
+  /// Null leaves the height to the content, with no scroll view.
+  final double? maxHeight;
 
   /// Colour of the full-screen scrim behind the popover.
   ///
@@ -1082,6 +1095,18 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         );
 
     Widget content = widget.popoverBuilder(context, hide);
+    if (widget.maxHeight != null) {
+      content = SingleChildScrollView(child: content);
+    }
+    if (widget.maxWidth != null || widget.maxHeight != null) {
+      content = ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: widget.maxWidth ?? double.infinity,
+          maxHeight: widget.maxHeight ?? double.infinity,
+        ),
+        child: content,
+      );
+    }
     content = widget.decorate
         ? PopoverSurface(child: content)
         // Ink and text styles still need a Material above them, even when
