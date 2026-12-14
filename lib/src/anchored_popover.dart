@@ -103,6 +103,7 @@ class AnchoredPopover extends StatefulWidget {
     this.autofocus = false,
     this.restoreFocus = true,
     this.dismissOnFocusLost = false,
+    this.arrowKeyNavigation = false,
     this.closeNestedWithParent = true,
     this.enableFeedback = true,
     this.pauseAutoDismissOnHover = true,
@@ -329,6 +330,14 @@ class AnchoredPopover extends StatefulWidget {
   /// content that takes focus — for a menu that closes when the user tabs or
   /// clicks away. Off by default.
   final bool dismissOnFocusLost;
+
+  /// Whether the up and down arrow keys step through the popover's focusable
+  /// items in order, wrapping at the ends, and home and end jump to the first
+  /// and last — for a menu.
+  ///
+  /// Off by default, so content that handles those keys itself is left alone.
+  /// Pair it with [autofocus] so the keys have somewhere to start.
+  final bool arrowKeyNavigation;
 
   /// Whether closing the popover also closes any popover opened from inside it.
   ///
@@ -1138,6 +1147,21 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       );
     }
     content = FocusScope(node: _focusScope, child: content);
+    if (widget.arrowKeyNavigation) {
+      content = CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              _moveFocus(forward: true),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              _moveFocus(forward: false),
+          const SingleActivator(LogicalKeyboardKey.home): () =>
+              _focusEnd(first: true),
+          const SingleActivator(LogicalKeyboardKey.end): () =>
+              _focusEnd(first: false),
+        },
+        child: content,
+      );
+    }
     if (widget.dismissOnEscape) {
       // The focused path. Registered below the content's own handlers, so it
       // only ever sees a dismiss nothing inside the popover wanted.
@@ -1237,6 +1261,23 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         ],
       ),
     );
+  }
+
+  /// Moves focus one item along, wrapping from the last item to the first.
+  void _moveFocus({required bool forward}) {
+    final bool moved = forward
+        ? _focusScope.nextFocus()
+        : _focusScope.previousFocus();
+    if (!moved) {
+      _focusEnd(first: forward);
+    }
+  }
+
+  void _focusEnd({required bool first}) {
+    final List<FocusNode> items = _focusScope.traversalDescendants.toList();
+    if (items.isNotEmpty) {
+      (first ? items.first : items.last).requestFocus();
+    }
   }
 
   Widget _styledTransition(Widget content, TextDirection direction) {

@@ -6,12 +6,7 @@ const Key popoverKey = Key('popover');
 Widget host(Widget popover) => MaterialApp(
   home: Scaffold(
     body: Align(
-      child: SizedBox(
-        key: anchorKey,
-        width: 100,
-        height: 40,
-        child: popover,
-      ),
+      child: SizedBox(key: anchorKey, width: 100, height: 40, child: popover),
     ),
   ),
 );
