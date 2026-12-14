@@ -1068,6 +1068,19 @@ class AnchoredPopoverState extends State<AnchoredPopover>
           onTap: toggle,
           child: child,
         );
+      case PopoverTrigger.doubleTap:
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTap: show,
+          child: child,
+        );
+      case PopoverTrigger.focus:
+        return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (bool focused) => focused ? show() : hide(),
+          child: child,
+        );
       case PopoverTrigger.secondaryTap:
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
