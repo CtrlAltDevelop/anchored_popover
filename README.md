@@ -1,5 +1,7 @@
 # anchored_popover
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
+
 [![pub package](https://img.shields.io/pub/v/anchored_popover.svg)](https://pub.dev/packages/anchored_popover)
 [![pub points](https://img.shields.io/pub/points/anchored_popover)](https://pub.dev/packages/anchored_popover/score)
 [![CI](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml)
@@ -12,8 +14,6 @@
 A Flutter popover that anchors to a **widget**, rather than to a screen edge.
 It opens on a long press by default, follows its anchor while the list under it
 scrolls, flips and clamps to stay on screen, and fades itself back out.
-
-**[Try the live demo](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
 
 <p align="center">
   <img src="doc/screenshot.png" alt="A row's actions in an anchored popover" width="300">
