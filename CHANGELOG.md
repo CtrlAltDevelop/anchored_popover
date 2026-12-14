@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `PopoverTrigger.doubleTap` opens the popover on a double tap.
+- `PopoverTrigger.focus` opens it when the child takes focus and closes it when focus leaves.
+
 ## 2.4.0
 
 Horizontal flipping, built-in transition styles, and a few more ways for a

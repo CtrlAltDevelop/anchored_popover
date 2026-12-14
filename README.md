@@ -117,8 +117,10 @@ that is an `InkWell` with an `onTap` stays tappable.
 | --- | --- |
 | `longPress` | A long press. What a row in a list usually wants. |
 | `tap` | A single tap, which toggles. |
+| `doubleTap` | A double tap, which opens it. |
 | `secondaryTap` | A right click, or a two-finger trackpad tap. |
 | `hover` | The pointer resting on the child, for a rich tooltip. Adds no recogniser. |
+| `focus` | The child taking keyboard focus; closes when it loses it. The child needs a focusable widget inside. |
 | `manual` | Nothing — the popover opens only through its controller. |
 
 ## Programmatic control
