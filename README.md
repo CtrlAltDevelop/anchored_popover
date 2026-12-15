@@ -1,12 +1,12 @@
 # anchored_popover
 
-**[Try the live demo →](https://ctrlaltdevelop.github.io/anchored_popover/)** — the example app, running in your browser.
+**[Try the live demo →](https://ctrlaltdev.me/anchored_popover/)** — the example app, running in your browser.
 
 [![pub package](https://img.shields.io/pub/v/anchored_popover.svg)](https://pub.dev/packages/anchored_popover)
 [![pub points](https://img.shields.io/pub/points/anchored_popover)](https://pub.dev/packages/anchored_popover/score)
 [![CI](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/anchored_popover/actions/workflows/ci.yml)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/anchored_popover/blob/main/LICENSE)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/anchored_popover/)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/anchored_popover/)
 ![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.44.0-02569B?style=flat&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-%5E3.12.0-0175C2?style=flat&logo=dart&logoColor=white)
 [![Last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/anchored_popover?style=flat)](https://github.com/CtrlAltDevelop/anchored_popover/commits)
@@ -363,7 +363,7 @@ your localisations resolve exactly as they do for `child`, and there is no
 
 ## Example
 
-Try it in the browser: **[live demo](https://ctrlaltdevelop.github.io/anchored_popover/)**.
+Try it in the browser: **[live demo](https://ctrlaltdev.me/anchored_popover/)**.
 
 A runnable market list is in [`example/`](example/lib/main.dart) — the app the
 screenshots above were taken from.
