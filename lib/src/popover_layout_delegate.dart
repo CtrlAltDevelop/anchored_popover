@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' show clampDouble;
 
@@ -72,76 +71,13 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
   /// Capped to the room the padded bounds leave, so it never overflows.
   final bool matchAnchorWidth;
 
-  /// Most entries the shared layout cache keeps.
-  static const int _cacheCapacity = 16;
-
-  // Delegates are rebuilt with every build of the popover, so the cache lives
-  // here, keyed on every input the answer depends on. Insertion order is the
-  // recency order: a hit re-inserts its key, and the first key is evicted.
-  static final LinkedHashMap<Object, Object> _cache =
-      LinkedHashMap<Object, Object>();
-  static int _hits = 0;
-  static int _misses = 0;
-
-  /// Lookups the layout cache has answered since the last reset.
-  @visibleForTesting
-  static int get debugCacheHits => _hits;
-
-  /// Lookups that had to be computed since the last reset.
-  @visibleForTesting
-  static int get debugCacheMisses => _misses;
-
-  /// Entries currently cached.
-  @visibleForTesting
-  static int get debugCacheSize => _cache.length;
-
-  /// Empties the layout cache and zeroes its counters.
-  @visibleForTesting
-  static void debugResetCache() {
-    _cache.clear();
-    _hits = 0;
-    _misses = 0;
-  }
-
-  T _cached<T extends Object>(Object key, T Function() compute) {
-    final Object? found = _cache.remove(key);
-    if (found != null) {
-      _hits++;
-      _cache[key] = found;
-      return found as T;
-    }
-    _misses++;
-    final T value = compute();
-    _cache[key] = value;
-    if (_cache.length > _cacheCapacity) {
-      _cache.remove(_cache.keys.first);
-    }
-    return value;
-  }
-
-  /// Every field the placement depends on, so equal keys mean equal answers.
-  Object get _options => (
-    anchorRect,
-    targetAnchor,
-    followerAnchor,
-    offset,
-    screenPadding,
-    flip,
-    flipHorizontal,
-    matchAnchorWidth,
-  );
-
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      _cached<BoxConstraints>(('constraints', _options, constraints), () {
-        return _computeConstraints(constraints);
-      });
+      _computeConstraints(constraints);
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>
-      _cached<Offset>(('position', _options, size, childSize), () {
-        return _computePosition(size, childSize);
-      });
+      _computePosition(size, childSize);
 
   BoxConstraints _computeConstraints(BoxConstraints constraints) {
     final BoxConstraints loose = BoxConstraints.loose(
