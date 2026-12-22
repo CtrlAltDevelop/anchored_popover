@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.5.0
+
+Ten new options, all off by default, and three fixes.
+
+### Added
+
+- `openAtPointer`: context-menu mode, opening at the pressed point.
+- `arrowOnSides`: arrows on the left and right edges of side popovers.
+- `group`: opening a popover closes the others in its group.
+- `spotlightAnchor` and `spotlightBorderRadius`: a barrier that leaves the anchor uncovered.
+- `constrainToAvailableSpace`: maximum size from the space beside the anchor.
+- `fallbackPlacements` and `PopoverPlacement`: ordered placements beyond flipping.
+- `passThroughTapOutside`: dismiss on an outside tap without absorbing it.
+- `canDismiss` and `PopoverDismissReason`: veto outside, escape, back or swipe dismissal.
+- `onOpened` and `onClosed`, called after the transitions.
+- `swipeToDismiss`.
+
+### Fixed
+
+- The popover now moves out of the way of a keyboard opening under a `Scaffold`.
+- `followAnchorEveryFrame` schedules the frame that shows the new position.
+- The arrow no longer fades under `PopoverTransitionStyle.none` or `scale`. Under a `transitionBuilder` it now appears once the popover is fully open instead of fading.
+
+### Changed
+
+- Removed the placement cache added in 2.4.0: a lookup cost over ten times the
+  arithmetic it saved. The `@visibleForTesting` members `debugCacheHits`,
+  `debugCacheMisses`, `debugCacheSize` and `debugResetCache` went with it.
+- `onDismiss` is now called just before the exit transition starts, and `onShow`
+  just before the entrance starts.
+
 ## 2.4.0
 
 Horizontal flipping, built-in transition styles, and a few more ways for a

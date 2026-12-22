@@ -1,8 +1,9 @@
-import 'dart:collection';
 import 'dart:math' as math;
-import 'dart:ui' show clampDouble;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'popover_placement.dart';
 
 /// Places a popover against [anchorRect], then keeps it on screen.
 ///
@@ -32,6 +33,8 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
     this.flip = true,
     this.flipHorizontal = false,
     this.matchAnchorWidth = false,
+    this.constrainToAvailableSpace = false,
+    this.fallbackPlacements = const <PopoverPlacement>[],
   });
 
   /// The anchor's bounds, in the coordinate space of the layout's own box.
@@ -72,86 +75,77 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
   /// Capped to the room the padded bounds leave, so it never overflows.
   final bool matchAnchorWidth;
 
-  /// Most entries the shared layout cache keeps.
-  static const int _cacheCapacity = 16;
+  /// Whether the popover is capped to the room beside the anchor, rather than
+  /// only to the screen: the room above or below it for a popover placed there,
+  /// left or right for one beside it.
+  ///
+  /// With [flip] (or [flipHorizontal]) the larger of the two sides counts.
+  /// Computed from the preferred placement, not from [fallbackPlacements].
+  final bool constrainToAvailableSpace;
 
-  // Delegates are rebuilt with every build of the popover, so the cache lives
-  // here, keyed on every input the answer depends on. Insertion order is the
-  // recency order: a hit re-inserts its key, and the first key is evicted.
-  static final LinkedHashMap<Object, Object> _cache =
-      LinkedHashMap<Object, Object>();
-  static int _hits = 0;
-  static int _misses = 0;
-
-  /// Lookups the layout cache has answered since the last reset.
-  @visibleForTesting
-  static int get debugCacheHits => _hits;
-
-  /// Lookups that had to be computed since the last reset.
-  @visibleForTesting
-  static int get debugCacheMisses => _misses;
-
-  /// Entries currently cached.
-  @visibleForTesting
-  static int get debugCacheSize => _cache.length;
-
-  /// Empties the layout cache and zeroes its counters.
-  @visibleForTesting
-  static void debugResetCache() {
-    _cache.clear();
-    _hits = 0;
-    _misses = 0;
-  }
-
-  T _cached<T extends Object>(Object key, T Function() compute) {
-    final Object? found = _cache.remove(key);
-    if (found != null) {
-      _hits++;
-      _cache[key] = found;
-      return found as T;
-    }
-    _misses++;
-    final T value = compute();
-    _cache[key] = value;
-    if (_cache.length > _cacheCapacity) {
-      _cache.remove(_cache.keys.first);
-    }
-    return value;
-  }
-
-  /// Every field the placement depends on, so equal keys mean equal answers.
-  Object get _options => (
-    anchorRect,
-    targetAnchor,
-    followerAnchor,
-    offset,
-    screenPadding,
-    flip,
-    flipHorizontal,
-    matchAnchorWidth,
-  );
+  /// Placements tried in order when neither the preferred one nor its flip
+  /// fits. The first that fits wins; if none does, the preferred one is
+  /// clamped into bounds as usual.
+  final List<PopoverPlacement> fallbackPlacements;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      _cached<BoxConstraints>(('constraints', _options, constraints), () {
-        return _computeConstraints(constraints);
-      });
+      _computeConstraints(constraints);
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>
-      _cached<Offset>(('position', _options, size, childSize), () {
-        return _computePosition(size, childSize);
-      });
+      _computePosition(size, childSize);
 
   BoxConstraints _computeConstraints(BoxConstraints constraints) {
     final BoxConstraints loose = BoxConstraints.loose(
       constraints.biggest,
     ).deflate(screenPadding);
+    final BoxConstraints room = constrainToAvailableSpace
+        ? _besideAnchor(constraints.biggest, loose)
+        : loose;
     if (!matchAnchorWidth) {
-      return loose;
+      return room;
     }
     final double width = math.min(anchorRect.width, loose.maxWidth);
-    return loose.tighten(width: width);
+    return room.tighten(width: width);
+  }
+
+  BoxConstraints _besideAnchor(Size size, BoxConstraints loose) {
+    final Offset point =
+        anchorRect.topLeft + targetAnchor.alongSize(anchorRect.size);
+    final Offset mirrored =
+        anchorRect.topLeft +
+        Alignment(-targetAnchor.x, -targetAnchor.y).alongSize(anchorRect.size);
+    double width = loose.maxWidth;
+    double height = loose.maxHeight;
+    if (followerAnchor.y != targetAnchor.y) {
+      final bool below = followerAnchor.y < targetAnchor.y;
+      final double belowRoom =
+          size.height -
+          screenPadding.bottom -
+          (below ? point.dy + offset.dy : mirrored.dy - offset.dy);
+      final double aboveRoom =
+          (below ? mirrored.dy - offset.dy : point.dy + offset.dy) -
+          screenPadding.top;
+      final double preferred = below ? belowRoom : aboveRoom;
+      final double room = flip ? math.max(belowRoom, aboveRoom) : preferred;
+      height = clampDouble(room, 0, height);
+    } else if (followerAnchor.x != targetAnchor.x) {
+      final bool after = followerAnchor.x < targetAnchor.x;
+      final double rightRoom =
+          size.width -
+          screenPadding.right -
+          (after ? point.dx + offset.dx : mirrored.dx - offset.dx);
+      final double leftRoom =
+          (after ? mirrored.dx - offset.dx : point.dx + offset.dx) -
+          screenPadding.left;
+      final double preferred = after ? rightRoom : leftRoom;
+      final double room = flipHorizontal
+          ? math.max(rightRoom, leftRoom)
+          : preferred;
+      width = clampDouble(room, 0, width);
+    }
+    return BoxConstraints(maxWidth: width, maxHeight: height);
   }
 
   Offset _computePosition(Size size, Size childSize) {
@@ -197,6 +191,22 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
       }
     }
 
+    bool fits(Offset p) =>
+        p.dx >= minX && p.dx <= maxX && p.dy >= minY && p.dy <= maxY;
+
+    if (!fits(position)) {
+      for (final PopoverPlacement fallback in fallbackPlacements) {
+        final Offset candidate = place(
+          fallback.targetAnchor.resolve(TextDirection.ltr),
+          fallback.followerAnchor.resolve(TextDirection.ltr),
+          fallback.offset,
+        );
+        if (fits(candidate)) {
+          return candidate;
+        }
+      }
+    }
+
     return Offset(
       clampDouble(position.dx, minX, maxX),
       clampDouble(position.dy, minY, maxY),
@@ -212,5 +222,7 @@ class PopoverLayoutDelegate extends SingleChildLayoutDelegate {
       screenPadding != oldDelegate.screenPadding ||
       flip != oldDelegate.flip ||
       flipHorizontal != oldDelegate.flipHorizontal ||
-      matchAnchorWidth != oldDelegate.matchAnchorWidth;
+      matchAnchorWidth != oldDelegate.matchAnchorWidth ||
+      constrainToAvailableSpace != oldDelegate.constrainToAvailableSpace ||
+      !listEquals(fallbackPlacements, oldDelegate.fallbackPlacements);
 }
