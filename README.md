@@ -246,6 +246,35 @@ AnchoredPopover(
 )
 ```
 
+## More options
+
+All off by default.
+
+| Option | What it does |
+| --- | --- |
+| `openAtPointer` | Context menu: placed at the pressed point. Pair with `followerAnchor: Alignment.topLeft, offset: Offset.zero`. |
+| `arrowOnSides` | With `showArrow`, side popovers get an arrow on their left or right edge. |
+| `group` | Opening a popover closes the others with an equal group. |
+| `spotlightAnchor`, `spotlightBorderRadius` | The scrim leaves the anchor uncovered and tappable. |
+| `constrainToAvailableSpace` | Caps the content to the room beside the anchor; taller content scrolls. |
+| `fallbackPlacements` | A list of `PopoverPlacement`s tried when the preferred one and its flip do not fit. |
+| `passThroughTapOutside` | An outside tap dismisses and still reaches what was tapped. |
+| `canDismiss` | Return false to veto a `PopoverDismissReason`: outside tap, escape, back or swipe. |
+| `onOpened`, `onClosed` | Called after the entrance and exit transitions finish. |
+| `swipeToDismiss` | Drag or fling the popover away. |
+
+```dart
+AnchoredPopover(
+  trigger: PopoverTrigger.secondaryTap,
+  openAtPointer: true,
+  followerAnchor: Alignment.topLeft,
+  offset: Offset.zero,
+  autoDismiss: false,
+  popoverBuilder: (context, dismiss) => const RowMenu(),
+  child: const FileRow(),
+);
+```
+
 ## Theming
 
 Register an `AnchoredPopoverTheme` on `ThemeData.extensions` to set defaults for
