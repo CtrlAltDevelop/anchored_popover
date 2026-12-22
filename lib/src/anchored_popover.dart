@@ -901,7 +901,11 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (rect == null || overlay is! RenderBox || !overlay.hasSize) {
       return null;
     }
-    final MediaQueryData? media = MediaQuery.maybeOf(context);
+    // The overlay's own, not the anchor's: a Scaffold strips the keyboard from
+    // the MediaQuery its body sees.
+    final MediaQueryData? media = MediaQuery.maybeOf(
+      Overlay.of(context).context,
+    );
     return (rect, overlay.size, media?.padding, media?.viewInsets);
   }
 
@@ -923,6 +927,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return;
     }
     _anchorRevision.value++;
+    // This runs inside a frame, where marking a widget dirty asks for no other.
+    SchedulerBinding.instance.scheduleFrame();
   }
 
   /// Whether the anchor has been scrolled, or moved, entirely out of sight: out
@@ -1116,12 +1122,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     // The keyboard is not part of MediaQuery.padding — it takes the bottom
     // inset away from it — so it is added back: a popover must not be placed
     // where the keyboard is. Whichever of the two is larger wins, as it should.
-    final EdgeInsets screenPadding =
-        (widget.screenPadding ?? theme.screenPadding!).resolve(direction) +
-        MediaQuery.paddingOf(overlay.context) +
-        EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(overlay.context).bottom,
-        );
+    final EdgeInsets basePadding =
+        (widget.screenPadding ?? theme.screenPadding!).resolve(direction);
 
     Widget content = widget.popoverBuilder(context, hide);
     if (widget.maxHeight != null) {
@@ -1199,6 +1201,14 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       valueListenable: _anchorRevision,
       child: content,
       builder: (BuildContext context, int revision, Widget? child) {
+        // Read on every relayout: the keyboard may have opened since the
+        // overlay child was built.
+        final EdgeInsets screenPadding =
+            basePadding +
+            MediaQuery.paddingOf(overlay.context) +
+            EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(overlay.context).bottom,
+            );
         final PopoverLayoutDelegate placement = PopoverLayoutDelegate(
           anchorRect: _boundsIn(anchorBox, overlayBox),
           targetAnchor: widget.targetAnchor.resolve(direction),
@@ -1212,13 +1222,13 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         if (!arrow) {
           return CustomSingleChildLayout(delegate: placement, child: child);
         }
-        Widget arrowFor(bool pointsUp) => FadeTransition(
-          opacity: _entrance,
-          child: PopoverArrow(
+        Widget arrowFor(bool pointsUp) => _arrowTransition(
+          PopoverArrow(
             pointsUp: pointsUp,
             color: theme.backgroundColor!,
             borderSide: theme.borderSide!,
           ),
+          direction,
         );
         return CustomMultiChildLayout(
           delegate: PopoverArrowLayoutDelegate(
@@ -1291,6 +1301,21 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (items.isNotEmpty) {
       (first ? items.first : items.last).requestFocus();
     }
+  }
+
+  /// The arrow enters the way the content does. A custom transition is not
+  /// run a second time on it — it may carry keys or state — so the arrow only
+  /// shows once the popover is fully open.
+  Widget _arrowTransition(Widget arrow, TextDirection direction) {
+    if (widget.transitionBuilder == null) {
+      return _styledTransition(arrow, direction);
+    }
+    return AnimatedBuilder(
+      animation: _transition,
+      child: arrow,
+      builder: (BuildContext context, Widget? child) =>
+          Visibility(visible: _transition.isCompleted, child: child!),
+    );
   }
 
   Widget _styledTransition(Widget content, TextDirection direction) {
