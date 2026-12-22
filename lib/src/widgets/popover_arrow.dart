@@ -14,6 +14,12 @@ enum PopoverArrowSlot {
 
   /// The arrow on the content's bottom edge, pointing down at an anchor below.
   down,
+
+  /// The arrow on the content's left edge, pointing left.
+  left,
+
+  /// The arrow on the content's right edge, pointing right.
+  right,
 }
 
 /// How far the arrow's base is pushed into the content, so no hairline shows
@@ -37,6 +43,7 @@ class PopoverArrowLayoutDelegate extends MultiChildLayoutDelegate {
   PopoverArrowLayoutDelegate({
     required this.placement,
     required this.arrowSize,
+    this.sides = false,
   });
 
   /// Places the content, and says where the anchor is.
@@ -44,6 +51,11 @@ class PopoverArrowLayoutDelegate extends MultiChildLayoutDelegate {
 
   /// The arrow's width and height, base to tip.
   final Size arrowSize;
+
+  /// Whether a popover beside its anchor gets an arrow too. The
+  /// [PopoverArrowSlot.left] and [PopoverArrowSlot.right] children are only
+  /// expected when set.
+  final bool sides;
 
   @override
   void performLayout(Size size) {
@@ -89,11 +101,47 @@ class PopoverArrowLayoutDelegate extends MultiChildLayoutDelegate {
               ),
       );
     }
+
+    if (!sides) {
+      return;
+    }
+    final double top = content.top + _cornerInset + arrowSize.width / 2;
+    final double bottom = content.bottom - _cornerInset - arrowSize.width / 2;
+    final double tipY = clampDouble(
+      anchor.top + placement.targetAnchor.alongSize(anchor.size).dy,
+      top,
+      bottom < top ? top : bottom,
+    );
+    final bool beside = !anchorBelow && !anchorAbove;
+    final Size sideBox = Size(box.height, box.width);
+    for (final PopoverArrowSlot slot in <PopoverArrowSlot>[
+      PopoverArrowSlot.left,
+      PopoverArrowSlot.right,
+    ]) {
+      final bool wanted =
+          beside &&
+          (slot == PopoverArrowSlot.left
+              ? content.left >= anchor.right - 1
+              : content.right <= anchor.left + 1);
+      layoutChild(slot, BoxConstraints.tight(wanted ? sideBox : Size.zero));
+      positionChild(
+        slot,
+        !wanted
+            ? Offset.zero
+            : Offset(
+                slot == PopoverArrowSlot.left
+                    ? content.left - arrowSize.height
+                    : content.right - _plug,
+                tipY - arrowSize.width / 2,
+              ),
+      );
+    }
   }
 
   @override
   bool shouldRelayout(covariant PopoverArrowLayoutDelegate oldDelegate) =>
       arrowSize != oldDelegate.arrowSize ||
+      sides != oldDelegate.sides ||
       placement.shouldRelayout(oldDelegate.placement);
 }
 

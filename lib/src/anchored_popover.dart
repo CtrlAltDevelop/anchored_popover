@@ -8,11 +8,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'anchored_popover_controller.dart';
 import 'anchored_popover_theme.dart';
+import 'popover_dismiss_reason.dart';
 import 'popover_layout_delegate.dart';
+import 'popover_placement.dart';
 import 'popover_transition_style.dart';
 import 'popover_trigger.dart';
 import 'widgets/popover_arrow.dart';
+import 'widgets/popover_spotlight.dart';
 import 'widgets/popover_surface.dart';
+import 'widgets/popover_swipe_dismiss.dart';
 
 /// Builds the content of a popover.
 ///
@@ -113,6 +117,18 @@ class AnchoredPopover extends StatefulWidget {
     this.dismissAnnouncement,
     this.onShow,
     this.onDismiss,
+    this.openAtPointer = false,
+    this.arrowOnSides = false,
+    this.group,
+    this.spotlightAnchor = false,
+    this.spotlightBorderRadius = BorderRadius.zero,
+    this.constrainToAvailableSpace = false,
+    this.fallbackPlacements = const <PopoverPlacement>[],
+    this.passThroughTapOutside = false,
+    this.canDismiss,
+    this.onOpened,
+    this.onClosed,
+    this.swipeToDismiss = false,
     super.key,
   });
 
@@ -395,6 +411,66 @@ class AnchoredPopover extends StatefulWidget {
   /// into is already on its way out.
   final VoidCallback? onDismiss;
 
+  /// Whether a popover opened by a pointer is placed against the point that
+  /// was pressed rather than against [child] — a context menu.
+  ///
+  /// [targetAnchor], [followerAnchor] and [offset] apply to that point, so
+  /// `followerAnchor: Alignment.topLeft, offset: Offset.zero` hangs the menu
+  /// from the pointer. The point follows [child] as it moves. Opening through
+  /// the [controller], by hover or by focus still anchors to [child], and
+  /// [matchAnchorWidth] is ignored for a pointer.
+  final bool openAtPointer;
+
+  /// Whether [showArrow] also draws an arrow on the left or right edge of a
+  /// popover placed beside its anchor. Off by default.
+  final bool arrowOnSides;
+
+  /// Popovers with an equal, non-null group are exclusive: opening one closes
+  /// the others. A popover's own parents are left open.
+  final Object? group;
+
+  /// Whether [barrierColor], [barrierBlur] and the tap-outside barrier leave
+  /// [child] uncovered. Taps on it reach it, and so do not dismiss.
+  final bool spotlightAnchor;
+
+  /// Corner radii of the hole [spotlightAnchor] leaves.
+  final BorderRadius spotlightBorderRadius;
+
+  /// Whether the content is capped to the room beside the anchor and scrolls
+  /// when taller. See [PopoverLayoutDelegate.constrainToAvailableSpace].
+  final bool constrainToAvailableSpace;
+
+  /// Placements tried in order when the preferred one does not fit, even
+  /// flipped. See [PopoverLayoutDelegate.fallbackPlacements].
+  final List<PopoverPlacement> fallbackPlacements;
+
+  /// Whether a tap outside dismisses without being absorbed, so what was
+  /// tapped responds too. Needs [dismissOnTapOutside], and the [TapRegionSurface]
+  /// that every [WidgetsApp] has. A scrim is drawn but blocks nothing.
+  ///
+  /// Dismisses on pointer down, so starting a scroll outside closes it too.
+  /// [child] counts as inside.
+  final bool passThroughTapOutside;
+
+  /// Asked before the user closes the popover; return false to keep it open.
+  ///
+  /// Not asked when code closes it, nor on auto-dismiss, scroll, focus loss or
+  /// hover exit.
+  final bool Function(PopoverDismissReason reason)? canDismiss;
+
+  /// Called once the entrance transition has finished.
+  final VoidCallback? onOpened;
+
+  /// Called once the exit transition has finished and the popover is gone.
+  ///
+  /// Not called if it is reopened first, or if the anchor is disposed.
+  final VoidCallback? onClosed;
+
+  /// Whether the popover can be swiped away, in any direction.
+  ///
+  /// Content that scrolls keeps its own drags.
+  final bool swipeToDismiss;
+
   @override
   State<AnchoredPopover> createState() => AnchoredPopoverState();
 }
@@ -432,6 +508,15 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   final FocusScopeNode _focusScope = FocusScopeNode(
     debugLabel: 'AnchoredPopover',
   );
+
+  /// Where on the anchor the last pointer went down, until a trigger uses it.
+  Offset? _lastPointerDown;
+
+  /// The point, in the anchor's coordinates, waiting for the next open.
+  Offset? _pendingPointer;
+
+  /// The point the open popover is placed against, or null for the anchor.
+  Offset? _pointer;
 
   AnchoredPopoverController? _internalController;
   Timer? _dismissTimer;
@@ -631,6 +716,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   void _open() {
     final AnchoredPopoverTheme theme = AnchoredPopoverTheme.resolve(context);
     _visible = true;
+    _pointer = _pendingPointer;
+    _pendingPointer = null;
     _focusWasInside = false;
     _parentPopover = context.findAncestorStateOfType<AnchoredPopoverState>();
     _transition
@@ -642,6 +729,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       ..reverseCurve = widget.reverseCurve ?? theme.reverseCurve;
     _attachAnchorListeners();
     _attachEscapeHandler();
+    _closeGroup();
     _openPopovers
       ..remove(this)
       ..add(this);
@@ -658,9 +746,37 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (!_portal.isShowing) {
       _portal.show();
     }
-    _transition.forward();
     _startDismissTimer();
     widget.onShow?.call();
+    // After onShow, so that a transition with no duration reports onOpened
+    // second. onShow may also have closed the popover again.
+    if (_visible) {
+      _transition.forward();
+    }
+  }
+
+  void _closeGroup() {
+    final Object? group = widget.group;
+    if (group == null) {
+      return;
+    }
+    final Set<AnchoredPopoverState> parents = <AnchoredPopoverState>{};
+    for (
+      AnchoredPopoverState? p = _parentPopover;
+      p != null;
+      p = p._parentPopover
+    ) {
+      parents.add(p);
+    }
+    final List<AnchoredPopoverState> others = _openPopovers
+        .where(
+          (AnchoredPopoverState p) =>
+              p != this && p.widget.group == group && !parents.contains(p),
+        )
+        .toList();
+    for (final AnchoredPopoverState other in others) {
+      other._controller.hide();
+    }
   }
 
   void _close() {
@@ -675,12 +791,23 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     _detachEscapeHandler();
     _detachAnchorListeners();
     _restoreFocus();
-    _transition.reverse();
     if (widget.closeNestedWithParent) {
       _closeNested();
     }
     _announceDismissal();
     widget.onDismiss?.call();
+    // Last, so that a transition with no duration reports onClosed second.
+    if (mounted && !_visible) {
+      _transition.reverse();
+    }
+  }
+
+  /// Closes the popover on the user's say, unless [AnchoredPopover.canDismiss]
+  /// refuses.
+  void _requestDismiss(PopoverDismissReason reason) {
+    if (_visible && (widget.canDismiss?.call(reason) ?? true)) {
+      _controller.hide();
+    }
   }
 
   /// Closes every open popover that was opened from inside this one.
@@ -772,7 +899,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (_focusScope.hasFocus) {
       return false;
     }
-    _controller.hide();
+    _requestDismiss(PopoverDismissReason.escape);
     return true;
   }
 
@@ -846,6 +973,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     // nothing reopened it in the meantime.
     if (status == AnimationStatus.dismissed && !_visible && _portal.isShowing) {
       _portal.hide();
+      widget.onClosed?.call();
+    } else if (status == AnimationStatus.completed && _visible) {
+      widget.onOpened?.call();
     }
   }
 
@@ -984,6 +1114,16 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     return _boundsIn(anchor, overlay);
   }
 
+  /// What the popover is placed against: the pointer it was opened at, or the
+  /// anchor's bounds.
+  Rect _targetRect(RenderBox anchor, RenderBox overlay) {
+    final Offset? pointer = _pointer;
+    if (pointer == null) {
+      return _boundsIn(anchor, overlay);
+    }
+    return anchor.localToGlobal(pointer, ancestor: overlay) & Size.zero;
+  }
+
   /// [anchor]'s bounds in [overlay]'s coordinate space.
   ///
   /// Through the whole transform between them, so an anchor that is scaled or
@@ -1041,8 +1181,45 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _buildPopover,
-      child: _withTrigger(widget.child),
+      child: _withRegions(_withTrigger(widget.child)),
     );
+  }
+
+  Widget _withRegions(Widget child) {
+    if (widget.openAtPointer) {
+      child = Listener(
+        onPointerDown: (PointerDownEvent event) =>
+            _lastPointerDown = event.localPosition,
+        child: child,
+      );
+    }
+    if (widget.passThroughTapOutside) {
+      // Part of the popover's region: a tap on the anchor is the trigger's.
+      child = TapRegion(
+        groupId: this,
+        behavior: HitTestBehavior.opaque,
+        child: child,
+      );
+    }
+    return child;
+  }
+
+  /// Takes the pointer that just triggered as where to open, moving a popover
+  /// that is already open.
+  void _takePointer() {
+    final Offset? point = widget.openAtPointer ? _lastPointerDown : null;
+    _lastPointerDown = null;
+    if (_visible) {
+      _pointer = point;
+      _anchorRevision.value++;
+    } else {
+      _pendingPointer = point;
+    }
+  }
+
+  void _showAtPointer() {
+    _takePointer();
+    show();
   }
 
   Widget _withTrigger(Widget child) {
@@ -1064,20 +1241,25 @@ class AnchoredPopoverState extends State<AnchoredPopover>
             if (widget.enableFeedback) {
               Feedback.forLongPress(context);
             }
-            show();
+            _showAtPointer();
           },
           child: child,
         );
       case PopoverTrigger.tap:
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: toggle,
+          onTap: () {
+            if (!isOpen) {
+              _takePointer();
+            }
+            toggle();
+          },
           child: child,
         );
       case PopoverTrigger.doubleTap:
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onDoubleTap: show,
+          onDoubleTap: _showAtPointer,
           child: child,
         );
       case PopoverTrigger.focus:
@@ -1090,7 +1272,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       case PopoverTrigger.secondaryTap:
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onSecondaryTap: show,
+          onSecondaryTap: _showAtPointer,
           child: child,
         );
       case PopoverTrigger.hover:
@@ -1126,7 +1308,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         (widget.screenPadding ?? theme.screenPadding!).resolve(direction);
 
     Widget content = widget.popoverBuilder(context, hide);
-    if (widget.maxHeight != null) {
+    if (widget.maxHeight != null || widget.constrainToAvailableSpace) {
       content = SingleChildScrollView(child: content);
     }
     if (widget.maxWidth != null || widget.maxHeight != null) {
@@ -1161,6 +1343,12 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         child: content,
       );
     }
+    if (widget.swipeToDismiss) {
+      content = PopoverSwipeDismiss(
+        onSwipe: () => _requestDismiss(PopoverDismissReason.swipe),
+        child: content,
+      );
+    }
     content = FocusScope(node: _focusScope, child: content);
     if (widget.arrowKeyNavigation) {
       content = CallbackShortcuts(
@@ -1184,13 +1372,37 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         actions: <Type, Action<Intent>>{
           DismissIntent: CallbackAction<DismissIntent>(
             onInvoke: (DismissIntent intent) {
-              hide();
+              _requestDismiss(PopoverDismissReason.escape);
               return null;
             },
           ),
         },
         child: content,
       );
+    }
+    final bool dismissible =
+        widget.dismissOnTapOutside && widget.trigger != PopoverTrigger.hover;
+    final bool passThrough = dismissible && widget.passThroughTapOutside;
+    if (passThrough) {
+      content = TapRegion(
+        groupId: this,
+        behavior: HitTestBehavior.opaque,
+        onTapOutside: (PointerDownEvent event) =>
+            _requestDismiss(PopoverDismissReason.tapOutside),
+        child: content,
+      );
+      // A popover nested in another is also inside that one.
+      for (
+        AnchoredPopoverState? p = _parentPopover;
+        p != null;
+        p = p._parentPopover
+      ) {
+        content = TapRegion(
+          groupId: p,
+          behavior: HitTestBehavior.opaque,
+          child: content,
+        );
+      }
     }
     content =
         widget.transitionBuilder?.call(context, _entrance, content) ??
@@ -1210,14 +1422,19 @@ class AnchoredPopoverState extends State<AnchoredPopover>
               bottom: MediaQuery.viewInsetsOf(overlay.context).bottom,
             );
         final PopoverLayoutDelegate placement = PopoverLayoutDelegate(
-          anchorRect: _boundsIn(anchorBox, overlayBox),
+          anchorRect: _targetRect(anchorBox, overlayBox),
           targetAnchor: widget.targetAnchor.resolve(direction),
           followerAnchor: widget.followerAnchor.resolve(direction),
           offset: widget.offset,
           screenPadding: screenPadding,
           flip: widget.flip,
           flipHorizontal: widget.flipHorizontal,
-          matchAnchorWidth: widget.matchAnchorWidth,
+          matchAnchorWidth: widget.matchAnchorWidth && _pointer == null,
+          constrainToAvailableSpace: widget.constrainToAvailableSpace,
+          fallbackPlacements: <PopoverPlacement>[
+            for (final PopoverPlacement p in widget.fallbackPlacements)
+              p.resolve(direction),
+          ],
         );
         if (!arrow) {
           return CustomSingleChildLayout(delegate: placement, child: child);
@@ -1234,19 +1451,29 @@ class AnchoredPopoverState extends State<AnchoredPopover>
           delegate: PopoverArrowLayoutDelegate(
             placement: placement,
             arrowSize: theme.arrowSize!,
+            sides: widget.arrowOnSides,
           ),
           children: <Widget>[
             LayoutId(id: PopoverArrowSlot.content, child: child!),
             LayoutId(id: PopoverArrowSlot.up, child: arrowFor(true)),
             LayoutId(id: PopoverArrowSlot.down, child: arrowFor(false)),
+            // A side arrow is the upward one, turned.
+            if (widget.arrowOnSides) ...<Widget>[
+              LayoutId(
+                id: PopoverArrowSlot.left,
+                child: RotatedBox(quarterTurns: 3, child: arrowFor(true)),
+              ),
+              LayoutId(
+                id: PopoverArrowSlot.right,
+                child: RotatedBox(quarterTurns: 1, child: arrowFor(true)),
+              ),
+            ],
           ],
         );
       },
     );
 
     final Color? barrierColor = widget.barrierColor;
-    final bool dismissible =
-        widget.dismissOnTapOutside && widget.trigger != PopoverTrigger.hover;
     final double blur = widget.barrierBlur ?? 0;
     final bool scrim = barrierColor != null || blur > 0;
     if (!dismissible && !scrim) {
@@ -1256,7 +1483,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     Widget barrier = ModalBarrier(
       color: barrierColor,
       dismissible: dismissible,
-      onDismiss: hide,
+      onDismiss: () => _requestDismiss(PopoverDismissReason.tapOutside),
       semanticsLabel: dismissible
           ? widget.barrierSemanticLabel ??
                 Localizations.of<MaterialLocalizations>(
@@ -1273,6 +1500,23 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     if (scrim) {
       barrier = FadeTransition(opacity: _entrance, child: barrier);
+    }
+    if (passThrough) {
+      barrier = IgnorePointer(child: barrier);
+    }
+    if (widget.spotlightAnchor) {
+      barrier = ValueListenableBuilder<int>(
+        valueListenable: _anchorRevision,
+        child: barrier,
+        builder: (BuildContext context, int revision, Widget? child) =>
+            ClipPath(
+              clipper: PopoverSpotlightClipper(
+                hole: _boundsIn(anchorBox, overlayBox),
+                borderRadius: widget.spotlightBorderRadius,
+              ),
+              child: child,
+            ),
+      );
     }
 
     return _withBackButton(
@@ -1360,7 +1604,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
           canPop: !intercepting,
           onPopInvokedWithResult: (bool didPop, Object? result) {
             if (!didPop) {
-              hide();
+              _requestDismiss(PopoverDismissReason.back);
             }
           },
           child: child!,
