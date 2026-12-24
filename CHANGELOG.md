@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Search engines: canonical URL, clearer title, description and introduction on the published web page.
+
 ## 2.5.0
 
 Ten new options, all off by default, and three fixes.
