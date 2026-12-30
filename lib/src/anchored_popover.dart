@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:ui' show FlutterView, ImageFilter;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'anchored_popover_controller.dart';
 import 'anchored_popover_theme.dart';
+import 'popover_close_cause.dart';
 import 'popover_dismiss_reason.dart';
 import 'popover_layout_delegate.dart';
 import 'popover_placement.dart';
@@ -129,8 +131,30 @@ class AnchoredPopover extends StatefulWidget {
     this.onOpened,
     this.onClosed,
     this.swipeToDismiss = false,
+    this.placement,
+    this.style,
+    this.anchorBuilder,
+    this.onDismissedBecause,
+    this.useRootOverlay = false,
+    this.longPressDuration,
+    this.hoverLongPress = false,
+    this.openOnContextMenuKey = false,
+    this.dismissOnTapInside = false,
     super.key,
   });
+
+  /// The state of the nearest [AnchoredPopover] above [context], or null.
+  ///
+  /// Works from the popover's content as well as from the anchor, so a widget
+  /// deep inside either can [AnchoredPopoverState.hide] it without being handed
+  /// a callback.
+  static AnchoredPopoverState? maybeOf(BuildContext context) =>
+      context.findAncestorStateOfType<AnchoredPopoverState>();
+
+  /// Closes every open popover, or only those in [group] when one is given.
+  ///
+  /// [canDismiss] is not asked: this is code closing them.
+  static void hideAll({Object? group}) => AnchoredPopoverState._hideAll(group);
 
   /// The anchor. Laid out and hit-tested exactly as if this widget were not
   /// here, apart from the one recogniser [trigger] adds.
@@ -471,6 +495,54 @@ class AnchoredPopover extends StatefulWidget {
   /// Content that scrolls keeps its own drags.
   final bool swipeToDismiss;
 
+  /// Where the popover goes, in one value: `PopoverPlacement.below()` and the
+  /// like. When set it replaces [targetAnchor], [followerAnchor] and [offset].
+  final PopoverPlacement? placement;
+
+  /// Look and timing for this popover alone.
+  ///
+  /// Each field set here wins over the registered [AnchoredPopoverTheme];
+  /// the rest still come from it. The widget's own arguments, such as
+  /// [showDuration], win over both. A [AnchoredPopoverTheme.shape] registered
+  /// app-wide still overrides a `borderRadius` or `borderSide` given here.
+  final AnchoredPopoverTheme? style;
+
+  /// Wraps [child] and is rebuilt as the popover opens and starts closing, to
+  /// highlight the anchor of an open popover.
+  final Widget Function(BuildContext context, bool isOpen, Widget child)?
+  anchorBuilder;
+
+  /// Called with why the popover started closing, right after [onDismiss].
+  final void Function(PopoverCloseCause cause)? onDismissedBecause;
+
+  /// Whether the popover is shown in the app's root [Overlay] rather than the
+  /// closest one, so a nested navigator or a panel with its own overlay does
+  /// not confine it.
+  final bool useRootOverlay;
+
+  /// How long a press must be held to open the popover, under
+  /// [PopoverTrigger.longPress] and [hoverLongPress]. Null is the platform's
+  /// long-press timeout.
+  final Duration? longPressDuration;
+
+  /// Whether a [PopoverTrigger.hover] popover also opens on a touch or stylus
+  /// long press, for devices with no pointer to hover with.
+  ///
+  /// Opened that way it honours [dismissOnTapOutside].
+  final bool hoverLongPress;
+
+  /// Whether shift+F10 or the context-menu key opens the popover while focus is
+  /// on the anchor: the keyboard's way to a long-press or right-click menu.
+  ///
+  /// [child] needs a focusable widget inside it.
+  final bool openOnContextMenuKey;
+
+  /// Whether a tap on the popover's content closes it. Buttons and other
+  /// controls in the content keep their taps.
+  ///
+  /// [canDismiss] is not asked.
+  final bool dismissOnTapInside;
+
   @override
   State<AnchoredPopover> createState() => AnchoredPopoverState();
 }
@@ -497,7 +569,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   static final List<AnchoredPopoverState> _openPopovers =
       <AnchoredPopoverState>[];
 
-  /// Drives the [PopScope] that puts the popover in the way of a route pop.
+  /// Whether the popover is open and not on its way out. Drives
+  /// [AnchoredPopover.anchorBuilder] and the [PopScope] that puts the popover
+  /// in the way of a route pop.
   ///
   /// Separate from [_visible] because the overlay child has to rebuild when it
   /// changes: a popover on its way out should stop intercepting back.
@@ -570,6 +644,14 @@ class AnchoredPopoverState extends State<AnchoredPopover>
 
   FocusNode? _focusToRestore;
   AnchoredPopoverState? _parentPopover;
+
+  /// Why the next close is happening, or null when code asked for it.
+  PopoverCloseCause? _cause;
+
+  /// Whether the next open, and the current one, came from a touch long press
+  /// on a hover popover, which needs a barrier to be dismissible.
+  bool _pendingTouch = false;
+  bool _openedByTouch = false;
   bool _focusWasInside = false;
   bool _anchorRefreshQueued = false;
   bool _escapeHandlerAttached = false;
@@ -719,6 +801,51 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
   }
 
+  static void _hideAll(Object? group) {
+    for (final AnchoredPopoverState popover in _openPopovers.toList()) {
+      if (group == null || popover.widget.group == group) {
+        popover._controller.hide();
+      }
+    }
+  }
+
+  void _hideBecause(PopoverCloseCause cause) {
+    _cause = cause;
+    _controller.hide();
+  }
+
+  /// The ambient theme with [AnchoredPopover.style] laid over it.
+  AnchoredPopoverTheme _themeOf(BuildContext context) {
+    final AnchoredPopoverTheme? style = widget.style;
+    if (style == null) {
+      return AnchoredPopoverTheme.resolve(context);
+    }
+    return (AnchoredPopoverTheme.maybeOf(context) ??
+            const AnchoredPopoverTheme())
+        .copyWith(
+          backgroundColor: style.backgroundColor,
+          borderRadius: style.borderRadius,
+          shape: style.shape,
+          borderSide: style.borderSide,
+          padding: style.padding,
+          shadows: style.shadows,
+          textStyle: style.textStyle,
+          screenPadding: style.screenPadding,
+          arrowSize: style.arrowSize,
+          showDuration: style.showDuration,
+          transitionDuration: style.transitionDuration,
+          reverseTransitionDuration: style.reverseTransitionDuration,
+          curve: style.curve,
+          reverseCurve: style.reverseCurve,
+          hoverEnterDuration: style.hoverEnterDuration,
+          hoverExitDuration: style.hoverExitDuration,
+        )
+        .withDefaults(Theme.of(context).colorScheme);
+  }
+
+  OverlayState? get _overlay =>
+      Overlay.maybeOf(context, rootOverlay: widget.useRootOverlay);
+
   /// Whether no navigator above the anchor has anything on top of it. A dialog
   /// on the root navigator leaves a nested navigator's route current.
   bool get _onCurrentRoute {
@@ -734,8 +861,11 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   }
 
   void _open() {
-    final AnchoredPopoverTheme theme = AnchoredPopoverTheme.resolve(context);
+    final AnchoredPopoverTheme theme = _themeOf(context);
     _visible = true;
+    _cause = null;
+    _openedByTouch = _pendingTouch;
+    _pendingTouch = false;
     _pointer = _pendingPointer;
     _pendingPointer = null;
     _focusWasInside = false;
@@ -795,11 +925,13 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         )
         .toList();
     for (final AnchoredPopoverState other in others) {
-      other._controller.hide();
+      other._hideBecause(PopoverCloseCause.groupOpened);
     }
   }
 
   void _close() {
+    final PopoverCloseCause cause = _cause ?? PopoverCloseCause.code;
+    _cause = null;
     _visible = false;
     _dismissTimer?.cancel();
     _dismissTimer = null;
@@ -816,6 +948,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     _announceDismissal();
     widget.onDismiss?.call();
+    widget.onDismissedBecause?.call(cause);
     // Last, so that a transition with no duration reports onClosed second.
     if (mounted && !_visible) {
       _transition.reverse();
@@ -831,7 +964,12 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// refuses.
   void _requestDismiss(PopoverDismissReason reason) {
     if (_visible && (widget.canDismiss?.call(reason) ?? true)) {
-      _controller.hide();
+      _hideBecause(switch (reason) {
+        PopoverDismissReason.tapOutside => PopoverCloseCause.tapOutside,
+        PopoverDismissReason.escape => PopoverCloseCause.escape,
+        PopoverDismissReason.back => PopoverCloseCause.back,
+        PopoverDismissReason.swipe => PopoverCloseCause.swipe,
+      });
     }
   }
 
@@ -841,7 +979,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         .where((AnchoredPopoverState p) => p._parentPopover == this)
         .toList();
     for (final AnchoredPopoverState popover in nested) {
-      popover._controller.hide();
+      popover._hideBecause(PopoverCloseCause.parentClosed);
     }
   }
 
@@ -865,7 +1003,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (_focusScope.hasFocus) {
       _focusWasInside = true;
     } else if (_focusWasInside && widget.dismissOnFocusLost) {
-      _controller.hide();
+      _hideBecause(PopoverCloseCause.focusLost);
     }
   }
 
@@ -877,9 +1015,11 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return;
     }
     final Duration duration =
-        widget.showDuration ??
-        AnchoredPopoverTheme.resolve(context).showDuration!;
-    _dismissTimer = Timer(duration, _controller.hide);
+        widget.showDuration ?? _themeOf(context).showDuration!;
+    _dismissTimer = Timer(
+      duration,
+      () => _hideBecause(PopoverCloseCause.timeout),
+    );
   }
 
   void _attachEscapeHandler() {
@@ -956,8 +1096,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return;
     }
     _hoverTimer = Timer(
-      widget.hoverEnterDuration ??
-          AnchoredPopoverTheme.resolve(context).hoverEnterDuration!,
+      widget.hoverEnterDuration ?? _themeOf(context).hoverEnterDuration!,
       _controller.show,
     );
   }
@@ -995,9 +1134,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return;
     }
     _hoverTimer = Timer(
-      widget.hoverExitDuration ??
-          AnchoredPopoverTheme.resolve(context).hoverExitDuration!,
-      _controller.hide,
+      widget.hoverExitDuration ?? _themeOf(context).hoverExitDuration!,
+      () => _hideBecause(PopoverCloseCause.hoverExit),
     );
   }
 
@@ -1058,17 +1196,14 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// and the insets the popover keeps clear of. Null while unmeasured.
   Object? _layoutKey() {
     final Rect? rect = _resolveAnchorRect();
-    final RenderObject? overlay = Overlay.maybeOf(
-      context,
-    )?.context.findRenderObject();
+    final OverlayState? state = _overlay;
+    final RenderObject? overlay = state?.context.findRenderObject();
     if (rect == null || overlay is! RenderBox || !overlay.hasSize) {
       return null;
     }
     // The overlay's own, not the anchor's: a Scaffold strips the keyboard from
     // the MediaQuery its body sees.
-    final MediaQueryData? media = MediaQuery.maybeOf(
-      Overlay.of(context).context,
-    );
+    final MediaQueryData? media = MediaQuery.maybeOf(state!.context);
     return (rect, overlay.size, media?.padding, media?.viewInsets);
   }
 
@@ -1091,7 +1226,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       SchedulerBinding.instance
         ..addPostFrameCallback((_) {
           if (mounted && _visible) {
-            _controller.hide();
+            _hideBecause(PopoverCloseCause.anchorHidden);
           }
         })
         ..scheduleFrame();
@@ -1114,7 +1249,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return false;
     }
     final List<RenderObject?> clips = <RenderObject?>[
-      Overlay.maybeOf(context)?.context.findRenderObject(),
+      _overlay?.context.findRenderObject(),
     ];
     clips.addAll(_scrollClips);
     for (final RenderObject? clip in clips) {
@@ -1141,9 +1276,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// either of them is unmeasured.
   Rect? _resolveAnchorRect() {
     final RenderObject? anchor = context.findRenderObject();
-    final RenderObject? overlay = Overlay.maybeOf(
-      context,
-    )?.context.findRenderObject();
+    final RenderObject? overlay = _overlay?.context.findRenderObject();
     if (anchor is! RenderBox ||
         overlay is! RenderBox ||
         !anchor.attached ||
@@ -1186,7 +1319,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
 
   void _handleAnchorMoved() {
     if (widget.dismissOnScroll) {
-      _controller.hide();
+      _hideBecause(PopoverCloseCause.scroll);
       return;
     }
     _queueRelayout();
@@ -1207,7 +1340,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         return;
       }
       if (_anchorOutOfView()) {
-        _controller.hide();
+        _hideBecause(PopoverCloseCause.anchorHidden);
         return;
       }
       // Position notifications, metric changes and keyboard animations fire far
@@ -1223,14 +1356,93 @@ class AnchoredPopoverState extends State<AnchoredPopover>
 
   @override
   Widget build(BuildContext context) {
+    Widget anchor = widget.child;
+    final Widget Function(BuildContext, bool, Widget)? anchorBuilder =
+        widget.anchorBuilder;
+    if (anchorBuilder != null) {
+      anchor = ValueListenableBuilder<bool>(
+        valueListenable: _intercepting,
+        child: anchor,
+        builder: (BuildContext context, bool isOpen, Widget? child) =>
+            anchorBuilder(context, isOpen, child!),
+      );
+    }
     return OverlayPortal(
       controller: _portal,
+      overlayLocation: widget.useRootOverlay
+          ? OverlayChildLocation.rootOverlay
+          : OverlayChildLocation.nearestOverlay,
       overlayChildBuilder: _buildPopover,
-      child: _withRegions(_withTrigger(widget.child)),
+      child: _withRegions(_withTrigger(anchor)),
     );
   }
 
+  KeyEventResult _handleAnchorKey(FocusNode node, KeyEvent event) {
+    final bool asksForMenu =
+        event.logicalKey == LogicalKeyboardKey.contextMenu ||
+        (event.logicalKey == LogicalKeyboardKey.f10 &&
+            HardwareKeyboard.instance.isShiftPressed);
+    if (event is! KeyDownEvent || !asksForMenu) {
+      return KeyEventResult.ignored;
+    }
+    show();
+    return KeyEventResult.handled;
+  }
+
+  /// A long-press recogniser around [child], held for
+  /// [AnchoredPopover.longPressDuration] when that is set.
+  Widget _longPress(
+    Widget child,
+    VoidCallback onLongPress, {
+    Set<PointerDeviceKind>? devices,
+  }) {
+    final Duration? duration = widget.longPressDuration;
+    if (duration == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        supportedDevices: devices,
+        onLongPress: onLongPress,
+        child: child,
+      );
+    }
+    final DeviceGestureSettings? settings = MediaQuery.maybeGestureSettingsOf(
+      context,
+    );
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // The default delegate only knows the stock recogniser types, so the
+      // long press offered to screen readers is assigned here.
+      semantics: _LongPressSemantics(onLongPress),
+      gestures: <Type, GestureRecognizerFactory>{
+        _TimedLongPressRecognizer:
+            GestureRecognizerFactoryWithHandlers<_TimedLongPressRecognizer>(
+              () => _TimedLongPressRecognizer(duration, devices),
+              (_TimedLongPressRecognizer recognizer) => recognizer
+                ..held = duration
+                ..gestureSettings = settings
+                ..onLongPress = onLongPress,
+            ),
+      },
+      child: child,
+    );
+  }
+
+  void _feedback() {
+    if (widget.enableFeedback) {
+      Feedback.forLongPress(context);
+    }
+  }
+
   Widget _withRegions(Widget child) {
+    if (widget.openOnContextMenuKey) {
+      child = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: _handleAnchorKey,
+        child: child,
+      );
+    }
     if (widget.openAtPointer) {
       child = Listener(
         onPointerDown: (PointerDownEvent event) =>
@@ -1280,24 +1492,20 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         // respond, including the gaps between a Row's children and any part of
         // it that paints nothing. Children are still hit-tested first, so
         // gestures the child already handles keep working.
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onLongPress: () {
-            if (widget.enableFeedback) {
-              Feedback.forLongPress(context);
-            }
-            _showAtPointer();
-          },
-          child: child,
-        );
+        return _longPress(child, () {
+          _feedback();
+          _showAtPointer();
+        });
       case PopoverTrigger.tap:
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            if (!isOpen) {
+            if (isOpen) {
+              _hideBecause(PopoverCloseCause.trigger);
+            } else {
               _takePointer();
+              show();
             }
-            toggle();
           },
           child: child,
         );
@@ -1311,7 +1519,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         return Focus(
           canRequestFocus: false,
           skipTraversal: true,
-          onFocusChange: (bool focused) => focused ? show() : hide(),
+          onFocusChange: (bool focused) =>
+              focused ? show() : _hideBecause(PopoverCloseCause.trigger),
           child: child,
         );
       case PopoverTrigger.secondaryTap:
@@ -1323,16 +1532,35 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       case PopoverTrigger.hover:
         // No gesture recogniser at all, so the anchor stays as tappable as it
         // was and a touch user is unaffected by a hover popover.
-        return MouseRegion(
+        final Widget region = MouseRegion(
           onEnter: (_) => _handlePointerEnter(),
           onExit: (_) => _handlePointerExit(),
           child: child,
+        );
+        if (!widget.hoverLongPress) {
+          return region;
+        }
+        return _longPress(
+          region,
+          () {
+            _feedback();
+            _pendingTouch = !_visible;
+            show();
+          },
+          devices: const <PointerDeviceKind>{
+            PointerDeviceKind.touch,
+            PointerDeviceKind.stylus,
+            PointerDeviceKind.invertedStylus,
+          },
         );
     }
   }
 
   Widget _buildPopover(BuildContext context) {
-    final OverlayState overlay = Overlay.of(this.context);
+    final OverlayState overlay = Overlay.of(
+      this.context,
+      rootOverlay: widget.useRootOverlay,
+    );
     // Checked the way _resolveAnchorRect checks it, so the two cannot disagree
     // about whether there is an anchor to place against.
     final RenderObject? anchorBox = this.context.findRenderObject();
@@ -1344,8 +1572,14 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       return const SizedBox.shrink();
     }
 
-    final AnchoredPopoverTheme theme = AnchoredPopoverTheme.resolve(context);
+    final AnchoredPopoverTheme theme = _themeOf(context);
     final TextDirection direction = Directionality.of(context);
+    final PopoverPlacement? placed = widget.placement?.resolve(direction);
+    final Alignment targetAnchor = (placed?.targetAnchor ?? widget.targetAnchor)
+        .resolve(direction);
+    final Alignment followerAnchor =
+        (placed?.followerAnchor ?? widget.followerAnchor).resolve(direction);
+    final Offset offset = placed?.offset ?? widget.offset;
     // The keyboard is not part of MediaQuery.padding — it takes the bottom
     // inset away from it — so it is added back: a popover must not be placed
     // where the keyboard is. Whichever of the two is larger wins, as it should.
@@ -1365,11 +1599,24 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         child: content,
       );
     }
-    content = widget.decorate
-        ? PopoverSurface(child: content)
-        // Ink and text styles still need a Material above them, even when
-        // nothing is painted.
-        : Material(type: MaterialType.transparency, child: content);
+    if (!widget.decorate) {
+      // Ink and text styles still need a Material above them, even when
+      // nothing is painted.
+      content = Material(type: MaterialType.transparency, child: content);
+    } else if (widget.style == null) {
+      content = PopoverSurface(child: content);
+    } else {
+      content = PopoverSurface(
+        backgroundColor: theme.backgroundColor,
+        borderRadius: theme.borderRadius,
+        shape: theme.shape,
+        borderSide: theme.borderSide,
+        padding: theme.padding,
+        shadows: theme.shadows,
+        textStyle: theme.textStyle,
+        child: content,
+      );
+    }
     if (widget.semanticLabel != null) {
       content = Semantics(
         container: true,
@@ -1385,6 +1632,15 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       content = MouseRegion(
         onEnter: (_) => _handlePopoverEnter(),
         onExit: (_) => _handlePopoverExit(),
+        child: content,
+      );
+    }
+    if (widget.dismissOnTapInside) {
+      // Controls in the content are deeper, so they win the tap.
+      content = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: () => _hideBecause(PopoverCloseCause.tapInside),
         child: content,
       );
     }
@@ -1426,7 +1682,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       );
     }
     final bool dismissible =
-        widget.dismissOnTapOutside && widget.trigger != PopoverTrigger.hover;
+        widget.dismissOnTapOutside &&
+        (widget.trigger != PopoverTrigger.hover || _openedByTouch);
     final bool passThrough = dismissible && widget.passThroughTapOutside;
     if (passThrough) {
       content = TapRegion(
@@ -1451,7 +1708,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     content =
         widget.transitionBuilder?.call(context, _entrance, content) ??
-        _styledTransition(content, direction);
+        _styledTransition(content, followerAnchor);
     final bool arrow = widget.showArrow && widget.decorate;
 
     final Widget positioned = ValueListenableBuilder<int>(
@@ -1468,9 +1725,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
             );
         final PopoverLayoutDelegate placement = PopoverLayoutDelegate(
           anchorRect: _targetRect(anchorBox, overlayBox),
-          targetAnchor: widget.targetAnchor.resolve(direction),
-          followerAnchor: widget.followerAnchor.resolve(direction),
-          offset: widget.offset,
+          targetAnchor: targetAnchor,
+          followerAnchor: followerAnchor,
+          offset: offset,
           screenPadding: screenPadding,
           flip: widget.flip,
           flipHorizontal: widget.flipHorizontal,
@@ -1490,7 +1747,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
             color: theme.backgroundColor!,
             borderSide: theme.borderSide!,
           ),
-          direction,
+          followerAnchor,
         );
         return CustomMultiChildLayout(
           delegate: PopoverArrowLayoutDelegate(
@@ -1595,9 +1852,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   /// The arrow enters the way the content does. A custom transition is not
   /// run a second time on it — it may carry keys or state — so the arrow only
   /// shows once the popover is fully open.
-  Widget _arrowTransition(Widget arrow, TextDirection direction) {
+  Widget _arrowTransition(Widget arrow, Alignment origin) {
     if (widget.transitionBuilder == null) {
-      return _styledTransition(arrow, direction);
+      return _styledTransition(arrow, origin);
     }
     return AnimatedBuilder(
       animation: _transition,
@@ -1607,7 +1864,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     );
   }
 
-  Widget _styledTransition(Widget content, TextDirection direction) {
+  Widget _styledTransition(Widget content, Alignment origin) {
     final PopoverTransitionStyle style = widget.transitionStyle;
     if (style == PopoverTransitionStyle.none) {
       return content;
@@ -1616,7 +1873,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     if (style != PopoverTransitionStyle.fade) {
       result = ScaleTransition(
         scale: _entrance,
-        alignment: widget.followerAnchor.resolve(direction),
+        alignment: origin,
         // So each frame of the scale moves the painted content rather than
         // painting it again.
         child: RepaintBoundary(child: result),
@@ -1658,5 +1915,27 @@ class AnchoredPopoverState extends State<AnchoredPopover>
         );
       },
     );
+  }
+}
+
+/// A long press whose duration can change while the recogniser lives on.
+class _TimedLongPressRecognizer extends LongPressGestureRecognizer {
+  _TimedLongPressRecognizer(this.held, Set<PointerDeviceKind>? devices)
+    : super(supportedDevices: devices);
+
+  Duration held;
+
+  @override
+  Duration get deadline => held;
+}
+
+class _LongPressSemantics extends SemanticsGestureDelegate {
+  const _LongPressSemantics(this.onLongPress);
+
+  final VoidCallback onLongPress;
+
+  @override
+  void assignSemantics(RenderSemanticsGestureHandler renderObject) {
+    renderObject.onLongPress = onLongPress;
   }
 }

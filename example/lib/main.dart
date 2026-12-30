@@ -75,9 +75,10 @@ class MarketsPage extends StatelessWidget {
             autoDismiss: false,
             // An arrow from the surface to the anchor.
             showArrow: true,
-            targetAnchor: Alignment.bottomRight,
-            followerAnchor: Alignment.topRight,
-            offset: const Offset(0, 8),
+            // Below the anchor, end edges in line.
+            placement: PopoverPlacement.below(align: 1),
+            // Colours for this popover alone; the rest comes from the theme.
+            style: const AnchoredPopoverTheme(padding: EdgeInsets.all(12)),
             popoverBuilder: (BuildContext context, VoidCallback dismiss) =>
                 const SizedBox(
                   width: 220,
@@ -110,6 +111,42 @@ class MarketsPage extends StatelessWidget {
             child: IconButton(
               onPressed: onToggleBrightness,
               icon: const Icon(Icons.brightness_6_outlined),
+            ),
+          ),
+          // A ready-made menu, with the anchor highlighted while it is open.
+          AnchoredPopover(
+            trigger: PopoverTrigger.tap,
+            autoDismiss: false,
+            autofocus: true,
+            arrowKeyNavigation: true,
+            placement: PopoverPlacement.below(align: 1),
+            anchorBuilder: (BuildContext context, bool isOpen, Widget child) =>
+                IconTheme.merge(
+                  data: IconThemeData(
+                    color: isOpen
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                  child: child,
+                ),
+            popoverBuilder: (BuildContext context, VoidCallback dismiss) =>
+                PopoverMenu(
+                  items: <PopoverMenuItem>[
+                    PopoverMenuItem(
+                      label: 'Switch theme',
+                      icon: Icons.brightness_6_outlined,
+                      onSelected: onToggleBrightness,
+                    ),
+                    const PopoverMenuItem(
+                      label: 'Close all popovers',
+                      icon: Icons.close,
+                      onSelected: AnchoredPopover.hideAll,
+                    ),
+                  ],
+                ),
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Icon(Icons.more_vert),
             ),
           ),
           const SizedBox(width: 4),
