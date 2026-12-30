@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 - 2026-12-30
 
 Twelve new features, all opt-in, eight fixes and a cheaper entrance transition.
 
