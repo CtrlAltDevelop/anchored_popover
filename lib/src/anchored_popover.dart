@@ -627,7 +627,13 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       }
       _controller.addListener(_handleControllerChanged);
       if (_controller.isOpen != _visible) {
-        _handleControllerChanged();
+        // After the frame: opening and closing call back into the app and show
+        // or hide the portal, none of which is allowed during a build.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controller.isOpen != _visible) {
+            _handleControllerChanged();
+          }
+        });
       }
     }
     if (!widget.followAnchorOnScroll && !widget.dismissOnScroll) {
@@ -711,6 +717,20 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     } else if (_visible) {
       _close();
     }
+  }
+
+  /// Whether no navigator above the anchor has anything on top of it. A dialog
+  /// on the root navigator leaves a nested navigator's route current.
+  bool get _onCurrentRoute {
+    ModalRoute<Object?>? route = ModalRoute.of(context);
+    while (route != null) {
+      if (!route.isCurrent) {
+        return false;
+      }
+      final NavigatorState? navigator = route.navigator;
+      route = navigator == null ? null : ModalRoute.of(navigator.context);
+    }
+    return true;
   }
 
   void _open() {
@@ -799,6 +819,11 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     // Last, so that a transition with no duration reports onClosed second.
     if (mounted && !_visible) {
       _transition.reverse();
+      // Closed before the entrance began, from onShow: the status never
+      // changed, so no listener will take the portal down.
+      if (_transition.isDismissed) {
+        _handleTransitionStatus(AnimationStatus.dismissed);
+      }
     }
   }
 
@@ -846,7 +871,8 @@ class AnchoredPopoverState extends State<AnchoredPopover>
 
   void _startDismissTimer() {
     _dismissTimer?.cancel();
-    if (!widget.autoDismiss || _pointerOnPopover) {
+    if (!widget.autoDismiss ||
+        (_pointerOnPopover && widget.pauseAutoDismissOnHover)) {
       _dismissTimer = null;
       return;
     }
@@ -886,10 +912,12 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     // that has opted out of escape does not count as innermost, or it would
     // swallow the key for the one it was opened from.
     final AnchoredPopoverState innermost = _openPopovers.lastWhere(
-      (AnchoredPopoverState popover) => popover.widget.dismissOnEscape,
+      (AnchoredPopoverState popover) =>
+          popover.widget.dismissOnEscape && popover._onCurrentRoute,
       orElse: () => this,
     );
-    if (innermost != this) {
+    // Under a dialog or a newer page, escape belongs to that route.
+    if (innermost != this || !_onCurrentRoute) {
       return false;
     }
     // Focus is inside the popover, so the key has somewhere ordinary to go: a
@@ -906,7 +934,12 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   void _restoreFocus() {
     final FocusNode? node = _focusToRestore;
     _focusToRestore = null;
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    // Focus the user has since put somewhere else stays there.
+    final bool movedOn =
+        !_focusScope.hasFocus && primary != null && primary is! FocusScopeNode;
     if (!widget.restoreFocus ||
+        movedOn ||
         node == null ||
         node.context == null ||
         !node.canRequestFocus) {
@@ -1053,7 +1086,15 @@ class AnchoredPopoverState extends State<AnchoredPopover>
     }
     _lastAnchorRect = rect;
     if (_anchorOutOfView()) {
-      _controller.hide();
+      // After the frame: the portal cannot be hidden, nor a callback rebuild
+      // anything, from inside one.
+      SchedulerBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted && _visible) {
+            _controller.hide();
+          }
+        })
+        ..scheduleFrame();
       return;
     }
     _anchorRevision.value++;
@@ -1139,7 +1180,7 @@ class AnchoredPopoverState extends State<AnchoredPopover>
   void didChangeMetrics() {
     // The window resized, or the software keyboard opened under the anchor.
     if (_visible) {
-      _handleAnchorMoved();
+      _queueRelayout();
     }
   }
 
@@ -1148,6 +1189,10 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       _controller.hide();
       return;
     }
+    _queueRelayout();
+  }
+
+  void _queueRelayout() {
     // A ScrollPosition notification arrives before the scrollable has laid
     // out its children. Resolve the new rect after that layout, then relayout
     // the portal on the following frame. Coalescing matters for a drag, where
