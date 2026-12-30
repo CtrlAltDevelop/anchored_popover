@@ -51,7 +51,7 @@ Or add it to `pubspec.yaml` yourself — it is a runtime dependency:
 
 ```yaml
 dependencies:
-  anchored_popover: ">=2.4.0 <3.0.0"
+  anchored_popover: ">=2.6.0 <3.0.0"
   material_ui: ">=1.0.0 <2.0.0"
 ```
 
@@ -81,7 +81,9 @@ floor.
 - Horizontal flipping for side popovers, built-in transition styles, focus-loss
   dismissal, nested popovers that close with their parent, and a spoken
   dismissal announcement.
-- A theme extension, plus a reusable `PopoverSurface`.
+- A theme extension, per-popover style overrides, and a reusable
+  `PopoverSurface`.
+- A ready-made `PopoverMenu` for action menus.
 - Directionality, ambient theme, localisation, and accessibility support.
 
 ## How it is positioned
@@ -107,9 +109,7 @@ or bottom edge and `flip` is set, the placement is mirrored to the anchor's
 other side — but only when that side actually fits, so it never flips into a
 worse position. Whatever still overflows is clamped inside the overlay's safe
 area plus `screenPadding`. `PopoverLayoutDelegate` is public if you want the
-same arithmetic elsewhere. Results are memoised in a small shared cache keyed
-on the anchor rect, popover size, screen size and options, so a relayout with
-identical inputs is a lookup.
+same arithmetic elsewhere.
 
 Pass an `AlignmentDirectional` for a side that should mirror in RTL. `offset`
 is never mirrored.
@@ -275,6 +275,75 @@ AnchoredPopover(
 );
 ```
 
+## Named placements
+
+`placement` says where the popover goes in one value, in place of
+`targetAnchor`, `followerAnchor` and `offset`:
+
+```dart
+AnchoredPopover(
+  // Below the anchor, start edges in line, 4 pixels away.
+  placement: PopoverPlacement.below(gap: 4, align: -1),
+  popoverBuilder: (context, dismiss) => const Text('Menu'),
+  child: const Icon(Icons.more_horiz),
+)
+```
+
+`above`, `below`, `before` and `after` are all direction-aware: in a
+right-to-left layout `before` is on the right, gap and all.
+
+## Menus
+
+`PopoverMenu` is a column of focusable actions. Choosing one closes the popover
+and then runs it:
+
+```dart
+AnchoredPopover(
+  autoDismiss: false,
+  autofocus: true,
+  arrowKeyNavigation: true,
+  openOnContextMenuKey: true,
+  popoverBuilder: (context, dismiss) => PopoverMenu(
+    items: [
+      PopoverMenuItem(label: 'Rename', icon: Icons.edit, onSelected: rename),
+      PopoverMenuItem(label: 'Delete', isDestructive: true, onSelected: delete),
+    ],
+  ),
+  child: const FileRow(),
+)
+```
+
+## Opening, closing and state
+
+| Option | What it does |
+| --- | --- |
+| `AnchoredPopover.maybeOf(context)` | The enclosing popover's state, from its content or its anchor. |
+| `AnchoredPopover.hideAll({group})` | Closes every open popover, or one group. |
+| `anchorBuilder` | Rebuilds the anchor with `isOpen`, to highlight it. |
+| `onDismissedBecause` | Told which `PopoverCloseCause` closed it: timeout, tap outside, scroll and so on. |
+| `dismissOnTapInside` | A tap on the content closes it; its buttons keep their taps. |
+| `longPressDuration` | How long to hold before it opens. |
+| `hoverLongPress` | A `hover` popover also opens on a touch long press. |
+| `openOnContextMenuKey` | Shift+F10 or the context-menu key opens it from the focused anchor. |
+| `useRootOverlay` | Shows it in the app's root overlay, past a nested navigator's. |
+
+## Styling one popover
+
+`style` takes an `AnchoredPopoverTheme` for this popover alone. Fields it leaves
+unset still come from the registered theme:
+
+```dart
+AnchoredPopover(
+  style: const AnchoredPopoverTheme(
+    backgroundColor: Colors.black87,
+    textStyle: TextStyle(color: Colors.white),
+  ),
+  showArrow: true,
+  popoverBuilder: (context, dismiss) => const Text('Dark, whatever the theme'),
+  child: const Icon(Icons.info_outline),
+)
+```
+
 ## Theming
 
 Register an `AnchoredPopoverTheme` on `ThemeData.extensions` to set defaults for
@@ -336,6 +405,15 @@ so text styles and ink respond normally.
 | `closeNestedWithParent` | `true` | Whether closing it closes popovers opened inside it. |
 | `dismissAnnouncement` | none | Announced by screen readers when it closes. |
 | `matchAnchorWidth` | `false` | Whether it is exactly as wide as the anchor. |
+| `placement` | none | Replaces the two anchors and the offset. |
+| `style` | none | Theme overrides for this popover. |
+| `anchorBuilder` | none | Wraps the anchor, with whether it is open. |
+| `onDismissedBecause` | none | Called with why it closed. |
+| `useRootOverlay` | `false` | Whether it uses the root overlay. |
+| `longPressDuration` | platform | How long a press opens it. |
+| `hoverLongPress` | `false` | Whether touch can open a `hover` popover. |
+| `openOnContextMenuKey` | `false` | Whether the keyboard's menu key opens it. |
+| `dismissOnTapInside` | `false` | Whether a tap on the content closes it. |
 | `showArrow` | `false` | Whether the surface grows an arrow pointing at the anchor. |
 | `screenPadding` | `EdgeInsets.all(8)` | How close to the overlay's edge it may sit. |
 | `transitionDuration` | 120 ms | Fade and scale in. |

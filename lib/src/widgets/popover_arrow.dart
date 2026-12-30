@@ -74,8 +74,13 @@ class PopoverArrowLayoutDelegate extends MultiChildLayoutDelegate {
 
     final double lowest = content.left + _cornerInset + arrowSize.width / 2;
     final double highest = content.right - _cornerInset - arrowSize.width / 2;
+    double pointX =
+        anchor.left + placement.targetAnchor.alongSize(anchor.size).dx;
+    if (_flippedHorizontally(position.dx, contentSize, pointX)) {
+      pointX = anchor.left + anchor.right - pointX;
+    }
     final double tipX = clampDouble(
-      anchor.left + placement.targetAnchor.alongSize(anchor.size).dx,
+      pointX,
       lowest,
       highest < lowest ? lowest : highest,
     );
@@ -136,6 +141,25 @@ class PopoverArrowLayoutDelegate extends MultiChildLayoutDelegate {
               ),
       );
     }
+  }
+
+  /// Whether [placement] mirrored itself left to right to put the content at
+  /// [left], in which case the point the arrow aims for mirrors with it.
+  bool _flippedHorizontally(double left, Size content, double pointX) {
+    if (!placement.flipHorizontal) {
+      return false;
+    }
+    final Rect anchor = placement.anchorRect;
+    final Alignment follower = placement.followerAnchor;
+    final double preferred =
+        pointX - follower.alongSize(content).dx + placement.offset.dx;
+    final double mirrored =
+        anchor.left +
+        anchor.right -
+        pointX -
+        (content.width - follower.alongSize(content).dx) -
+        placement.offset.dx;
+    return (left - mirrored).abs() < 0.01 && (left - preferred).abs() > 0.01;
   }
 
   @override
