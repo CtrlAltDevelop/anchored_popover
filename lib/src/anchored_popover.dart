@@ -1617,7 +1617,9 @@ class AnchoredPopoverState extends State<AnchoredPopover>
       result = ScaleTransition(
         scale: _entrance,
         alignment: widget.followerAnchor.resolve(direction),
-        child: result,
+        // So each frame of the scale moves the painted content rather than
+        // painting it again.
+        child: RepaintBoundary(child: result),
       );
     }
     if (style != PopoverTransitionStyle.scale) {
