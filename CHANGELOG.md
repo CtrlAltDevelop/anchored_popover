@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+Twelve new features, all opt-in, eight fixes and a cheaper entrance transition.
+
+### Added
+
+- `placement`, with `PopoverPlacement.above`, `below`, `before` and `after`.
+- `PopoverMenu` and `PopoverMenuItem`. Long labels wrap, and a menu taller than
+  the screen scrolls.
+- `AnchoredPopover.maybeOf` and `AnchoredPopover.hideAll`.
+- `anchorBuilder`, which rebuilds the anchor with whether the popover is open.
+- `onDismissedBecause` and `PopoverCloseCause`.
+- `style`: theme overrides for one popover.
+- `useRootOverlay`.
+- `longPressDuration`.
+- `hoverLongPress`: touch access to hover popovers.
+- `openOnContextMenuKey`: shift+F10 and the context-menu key.
+- `dismissOnTapInside`.
+
+### Fixed
+
+- Closing from `onShow` no longer leaves an invisible barrier that blocks the screen.
+- Swapping in a controller that differs in open state no longer throws during the build.
+- An anchor that leaves the screen under `followAnchorEveryFrame` no longer asserts when the exit transition has no duration.
+- Closing no longer pulls focus back from where the user has since moved it.
+- `pauseAutoDismissOnHover: false` is now honoured by a hover popover that is reopened.
+- Escape no longer closes a popover lying under a dialog or a newer page.
+- `dismissOnScroll` no longer closes the popover when the keyboard opens or the window resizes.
+- The arrow now moves with a popover that `flipHorizontal` mirrored.
+
+### Performance
+
+- The content is painted once during a scale transition instead of on every frame.
+
 ## 2.5.1
 
 No change to the package's API or behaviour.
